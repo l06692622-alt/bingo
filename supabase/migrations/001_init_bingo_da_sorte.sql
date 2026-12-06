@@ -13,13 +13,23 @@ begin
   return total <= teto;
 end $$;
 create table usuarios (
-  id uuid primary key references auth.users(id),
+  id uuid primary key,
   nome text not null check (length(nome) between 1 and 120),
   whatsapp text not null unique check (whatsapp ~ '^[0-9]{10,15}$'),
   chave_pix text, tipo_chave_pix text,
   creditos_cartela integer not null default 0 check (creditos_cartela >= 0),
   criado_em timestamptz not null default now()
 );
+do $$
+begin
+  if to_regclass('neon_auth."user"') is not null then
+    alter table usuarios add constraint usuarios_identidade_fk foreign key(id) references neon_auth."user"(id);
+  elsif to_regclass('auth.users') is not null then
+    alter table usuarios add constraint usuarios_identidade_fk foreign key(id) references auth.users(id);
+  else
+    raise exception 'Ative Neon Auth no banco antes de aplicar a migration.';
+  end if;
+end $$;
 create table salas (
   id uuid primary key default gen_random_uuid(),
   titulo text not null check (length(titulo) between 1 and 120),
@@ -151,10 +161,21 @@ declare tabela text;
 begin
   foreach tabela in array array['usuarios','salas','cartelas','cartelas_emitidas','ganhadores','movimentacoes_credito','logs_auditoria','reservas_expiradas','pagamentos_tardios','atualizacoes'] loop
     execute format('alter table public.%I enable row level security', tabela);
-    execute format('revoke all on public.%I from anon, authenticated', tabela);
+    execute format('revoke all on public.%I from public', tabela);
+    if exists(select 1 from pg_roles where rolname='anon') then
+      execute format('revoke all on public.%I from anon', tabela);
+    end if;
+    if exists(select 1 from pg_roles where rolname='authenticated') then
+      execute format('revoke all on public.%I from authenticated', tabela);
+    end if;
   end loop;
 end $$;
-grant select on atualizacoes to anon, authenticated;
-create policy atualizacoes_publicas on atualizacoes for select to anon, authenticated using (true);
-alter publication supabase_realtime add table atualizacoes;
+create policy atualizacoes_publicas on atualizacoes for select using (true);
+do $$
+begin
+  if exists(select 1 from pg_publication where pubname='supabase_realtime') then
+    grant select on atualizacoes to anon, authenticated;
+    alter publication supabase_realtime add table atualizacoes;
+  end if;
+end $$;
 commit;

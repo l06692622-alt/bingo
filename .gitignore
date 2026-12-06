@@ -1,6 +1,15 @@
 node_modules/
 .next/
 .env*
-!.env.example
 *.tsbuildinfo
 next-env.d.ts
+.vercel/
+.neon
+.neon/
+.npmrc
+credentials.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks

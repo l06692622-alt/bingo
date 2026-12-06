@@ -1,9 +1,10 @@
 'use client';
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import type {Detalhe,Cartela,Ganhador,Perfil,Sala} from '@/lib/model';
-import {api,mensagem,reais,supabase,useAtualizacoes,useSessao} from '@/lib/browser';
+import {api,authClient,mensagem,reais,useAtualizacoes,useSessao} from '@/lib/browser';
 import {faltam} from '@/lib/grade';
 import {Aviso,Premios} from '../../components/catalogo';
+import Depoimento from '../../components/depoimento';
 
 function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
   const falta=faltam(cartela.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria);
@@ -106,7 +107,7 @@ function PerfilForm({perfil,onSave}:{perfil:Perfil|null;onSave:(dados:object)=>v
 }
 
 export default function SalaView({id}:{id:string}) {
-  const token=useSessao();
+  const usuario=useSessao();
   const [dados,setDados]=useState<Detalhe>();
   const [erro,setErro]=useState('');
   const [status,setStatus]=useState('');
@@ -114,57 +115,66 @@ export default function SalaView({id}:{id:string}) {
   const [aceite,setAceite]=useState(false);
   const [credito,setCredito]=useState(false);
   const [cota,setCota]=useState<number>();
+  const [emailCodigo,setEmailCodigo]=useState('');
   const requisicao=useRef(0);
   const retorno=useRef('');
   const modal=useRef<HTMLDialogElement>(null);
   const carregar=useCallback(()=>{
     const n=++requisicao.current;
-    void api<Detalhe>('/api/bingo?sala='+encodeURIComponent(id),token).then(d=>{
+    void api<Detalhe>('/api/bingo?sala='+encodeURIComponent(id)).then(d=>{
       if(n===requisicao.current) setDados(d);
     }).catch(e=>{if(n===requisicao.current) setErro(mensagem(e));});
-  },[id,token]);
-  useEffect(carregar,[carregar]);
-  useAtualizacoes(carregar);
+  },[id]);
+  useEffect(carregar,[carregar,usuario]);
+  useAtualizacoes(carregar,id);
   useEffect(()=>{
-    if(!token) return;
+    if(!usuario) return;
     const url=new URL(location.href);
     const order_nsu=url.searchParams.get('order_nsu');
     const transaction_nsu=url.searchParams.get('transaction_nsu');
     const invoice_slug=url.searchParams.get('slug');
     if(!order_nsu||!transaction_nsu||!invoice_slug||retorno.current===order_nsu) return;
     retorno.current=order_nsu;
-    void api<{status:string}>('/api/bingo',token,{acao:'pagamento',dados:{order_nsu,transaction_nsu,invoice_slug}}).then(r=>{
+    void api<{status:string}>('/api/bingo',null,{acao:'pagamento',dados:{order_nsu,transaction_nsu,invoice_slug}}).then(r=>{
       setStatus(r.status==='PAGO'?'Pagamento confirmado.':'Pagamento enviado para conciliação.');
       history.replaceState(null,'',url.pathname);
       carregar();
     }).catch(e=>setErro(mensagem(e)));
-  },[token,carregar]);
+  },[usuario,carregar]);
   async function executar(acao:()=>Promise<void>) {
     setOcupado(true);setErro('');setStatus('');
     try { await acao();carregar(); } catch(e){setErro(mensagem(e));}
     finally{setOcupado(false);}
   }
   async function pagar(id:string) {
-    const r=await api<{url:string}>('/api/bingo',token,{acao:'checkout',id});
+    const r=await api<{url:string}>('/api/bingo',null,{acao:'checkout',id});
     location.assign(r.url);
   }
   async function emitir(escolhida?:number) {
-    const c=await api<Cartela>('/api/bingo',token,{acao:'reserva',dados:{sala:id,cota:escolhida,credito,aceite}});
+    const c=await api<Cartela & {checkoutAutomatico:boolean}>('/api/bingo',null,{acao:'reserva',dados:{sala:id,cota:escolhida,credito,aceite}});
     setCota(undefined);
     setCredito(false);
     setAceite(false);
-    if(c.status_pagamento==='PENDENTE') await pagar(c.id);
+    if(c.status_pagamento==='PENDENTE'&&c.checkoutAutomatico) await pagar(c.id);
+    else if(c.status_pagamento==='PENDENTE') setStatus('Cota reservada. Combine o pagamento com a organização e informe o código da reserva antes do vencimento.');
     else setStatus('Cartela confirmada.');
   }
   async function login(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const email=String(new FormData(e.currentTarget).get('email'));
+    const form=new FormData(e.currentTarget);
     await executar(async()=>{
-      const client=supabase();
-      if(!client) throw new Error('A autenticação Supabase precisa ser configurada.');
-      const {error}=await client.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+'/sala/'+id}});
-      if(error) throw error;
-      setStatus('Abra o link enviado ao seu e-mail para entrar.');
+      if(emailCodigo) {
+        const {error}=await authClient.signIn.emailOtp({email:emailCodigo,otp:String(form.get('otp')).trim()});
+        if(error) throw new Error(error.message||'Não foi possível validar o código.');
+        setEmailCodigo('');
+        setStatus('Você entrou na sua conta.');
+        return;
+      }
+      const email=String(form.get('email')).trim();
+      const {error}=await authClient.emailOtp.sendVerificationOtp({email,type:'sign-in'});
+      if(error) throw new Error(error.message||'Não foi possível enviar o código.');
+      setEmailCodigo(email);
+      setStatus('Digite o código enviado para seu e-mail.');
     });
   }
   if(!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
@@ -188,32 +198,44 @@ export default function SalaView({id}:{id:string}) {
       <div className="row legenda-cotas" aria-label="Legenda das cotas">
         <span data-situacao="LIVRE">Disponível</span><span data-situacao="PENDENTE">Reservada</span><span data-situacao="PAGO">Confirmada</span>
       </div>
-      {token&&perfil&&<>
+      {usuario&&perfil&&<>
         <label className="row"><input type="checkbox" checked={aceite} onChange={e=>setAceite(e.target.checked)}/> Li os avisos e aceito participar voluntariamente.</label>
         {sala.valor_cartela_centavos>0&&<label className="row"><input type="checkbox" checked={credito} disabled={!perfil.creditos_cartela} onChange={e=>setCredito(e.target.checked)}/> Usar crédito grátis ({perfil.creditos_cartela} disponíveis)</label>}
         <div className="row"><button disabled={ocupado||!aceite||!cota||ocupadas.has(cota)} onClick={()=>void executar(()=>emitir(cota))}>Reservar cota {cota??''}</button>
           <button className="secondary" disabled={ocupado||!aceite||cotas.length>=sala.capacidade} onClick={()=>void executar(()=>emitir())}>Aleatório Rápido</button></div>
       </>}
     </section>}
-    {!token&&sala.status!=='ENCERRADA'&&<form className="panel stack" onSubmit={login}><h3>Entre para reservar e ver suas cartelas</h3>
-      <label>E-mail<input name="email" type="email" required autoComplete="email"/></label><div><button disabled={ocupado}>Receber link de acesso</button></div></form>}
-    {!token&&sala.status==='ENCERRADA'&&<details className="panel"><summary>Entrar para enviar depoimento</summary><form className="stack" onSubmit={login}>
-      <label>E-mail<input name="email" type="email" required autoComplete="email"/></label><div><button disabled={ocupado}>Receber link de acesso</button></div></form></details>}
-    {token&&<section className="section">
+    {!usuario&&<form className="panel stack" onSubmit={login}>
+      <h3>{sala.status==='ENCERRADA'?'Entre para enviar depoimento':'Entre para reservar e ver suas cartelas'}</h3>
+      {emailCodigo?<label>Código enviado para {emailCodigo}<input name="otp" inputMode="numeric" autoComplete="one-time-code" required/></label>
+        :<label>E-mail<input name="email" type="email" required autoComplete="email"/></label>}
+      <div className="row"><button disabled={ocupado}>{emailCodigo?'Confirmar código':'Receber código de acesso'}</button>
+        {emailCodigo&&<button type="button" className="secondary" onClick={()=>setEmailCodigo('')}>Usar outro e-mail</button>}
+      </div>
+    </form>}
+    {usuario&&<section className="section">
       {perfil?<details><summary className="muted">Meu perfil · {perfil.creditos_cartela} crédito(s)</summary>
-        <PerfilForm perfil={perfil} onSave={dados=>void executar(async()=>{await api('/api/bingo',token,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>
-      </details>:<PerfilForm perfil={null} onSave={dados=>void executar(async()=>{await api('/api/bingo',token,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>}
-      <button className="secondary mt-3" onClick={()=>{setDados(undefined);void supabase()?.auth.signOut();}}>Sair</button>
+        <PerfilForm perfil={perfil} onSave={dados=>void executar(async()=>{await api('/api/bingo',null,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>
+      </details>:<PerfilForm perfil={null} onSave={dados=>void executar(async()=>{await api('/api/bingo',null,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>}
+      <button className="secondary mt-3" disabled={ocupado} onClick={()=>void executar(async()=>{
+        const {error}=await authClient.signOut();
+        if(error) throw new Error(error.message||'Não foi possível sair.');
+      })}>Sair</button>
     </section>}
-    {token&&cartelas.length>0&&<section className="section"><h2>Minhas cartelas</h2><div className="grid-cards">
+    {usuario&&cartelas.length>0&&<section className="section"><h2>Minhas cartelas</h2><div className="grid-cards">
       {cartelas.map(c=><div className="stack" key={c.id}><CartelaView cartela={c} sala={sala}/>
-        {c.status_pagamento==='PENDENTE'&&<button disabled={ocupado} onClick={()=>void executar(()=>pagar(c.id))}>Ir para pagamento</button>}
+        {c.status_pagamento==='PENDENTE'&&(dados.checkoutAutomatico
+          ?<button disabled={ocupado} onClick={()=>void executar(()=>pagar(c.id))}>Ir para pagamento</button>
+          :<div className="panel stack"><p>Combine o pagamento de {reais(c.valor_centavos)} com a organização. A cota será confirmada após a conferência.</p>
+            <p>Código da reserva <code className="selo">{c.id}</code></p>
+            {c.expira_em&&<p>Vence em {new Date(c.expira_em).toLocaleString('pt-BR')}</p>}
+          </div>)}
       </div>)}
     </div></section>}
-    {!!meusPremios.length&&token&&<section className="section"><h2>Meus prêmios</h2>
+    {!!meusPremios.length&&usuario&&<section className="section"><h2>Meus prêmios</h2>
       {meusPremios.map(g=><form className="panel stack" key={g.id} onSubmit={e=>{
         e.preventDefault();const video=String(new FormData(e.currentTarget).get('video'));
-        void executar(async()=>{await api('/api/bingo',token,{acao:'video',dados:{id:g.id,video}});setStatus('Depoimento enviado.');});
+        void executar(async()=>{await api('/api/bingo',null,{acao:'video',dados:{id:g.id,video}});setStatus('Depoimento enviado.');});
       }}><h3>{g.posicao}º lugar · {reais(g.valor_premio_centavos)}</h3>
         {g.video_aprovado?<p>Depoimento aprovado · 1 crédito recebido.</p>:<>
           <label>Link ou referência do vídeo<textarea name="video" defaultValue={g.video_url_ou_nota??''} maxLength={1000} required/></label>
@@ -221,11 +243,10 @@ export default function SalaView({id}:{id:string}) {
       </form>)}
     </section>}
     {sala.status==='ENCERRADA'&&<section className="section"><h2>Resultado oficial</h2>
+      {sala.encerramento_manual&&<p className="notice">Rodada encerrada pelo operador. As pedras e os prêmios já registrados estão preservados.</p>}
       <div className="stack">{ganhadores.map(g=><article className="panel" key={g.id}><strong>{g.posicao}º lugar · {reais(g.valor_premio_centavos)}</strong>
         <p>Pedra {g.pedra_vitoria} · {g.qtd_pedras_no_momento} pedras chamadas · Pix {g.status_pix_saida.toLowerCase()}</p>
-        {g.video_aprovado&&g.video_url_ou_nota&&(/^(https?:\/\/)/i.test(g.video_url_ou_nota)
-          ? <a className="selo" href={g.video_url_ou_nota} target="_blank" rel="noreferrer">Ver depoimento aprovado</a>
-          : <p>{g.video_url_ou_nota}</p>)}
+        {g.video_aprovado&&g.video_url_ou_nota&&<Depoimento valor={g.video_url_ou_nota} label="Ver depoimento aprovado"/>}
       </article>)}
       {!!ganhadores.length&&<div><button onClick={()=>modal.current?.showModal()}>Comparar cartelas premiadas</button></div>}
       </div>

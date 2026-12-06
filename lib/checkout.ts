@@ -3,6 +3,10 @@ import type {Cartela} from './model';
 import {Falha} from './db';
 import {pagamento} from './validacao';
 
+export function checkoutAutomatico() {
+  return Boolean(process.env.INFINITEPAY_API_KEY?.trim());
+}
+
 async function chamar(caminho:string, payload:object): Promise<unknown> {
   const apiKey = process.env.INFINITEPAY_API_KEY;
   if (!apiKey) throw new Falha('Checkout indisponível.',503);

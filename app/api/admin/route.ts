@@ -1,13 +1,13 @@
-import {exigirSegredo} from '@/lib/auth';
+import {exigirAdmin} from '@/lib/admin-sessao';
 import {administrar,painel} from '@/lib/admin';
-import {endpoint} from '@/lib/http';
+import {endpoint,lerJson} from '@/lib/http';
 import {adminAcao} from '@/lib/validacao';
 
 export const GET=endpoint(async req=>{
-  exigirSegredo(req,'ADMIN_SECRET');
+  await exigirAdmin(req);
   return painel();
 });
 export const POST=endpoint(async req=>{
-  exigirSegredo(req,'ADMIN_SECRET');
-  return administrar(adminAcao.parse(await req.json()));
+  await exigirAdmin(req);
+  return administrar(adminAcao.parse(await lerJson(req)));
 });

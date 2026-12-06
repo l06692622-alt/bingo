@@ -23,7 +23,11 @@ export const adminAcao = z.discriminatedUnion('acao',[
   z.object({acao:z.literal('clonar'), id}),
   z.object({acao:z.literal('pausar'), id}),
   z.object({acao:z.literal('retomar'), id}),
+  z.object({acao:z.literal('encerrar'), id}),
   z.object({acao:z.literal('aprovar-video'), id}),
   z.object({acao:z.literal('premio-pago'), id, comprovante:z.string().trim().min(1).max(1000)}),
+  z.object({acao:z.literal('reembolso-confirmado'), transacao:z.string().trim().min(1).max(200), comprovante:z.string().trim().min(1).max(1000)}),
   z.object({acao:z.literal('confirmar'), pagamento}),
+  z.object({acao:z.literal('confirmar-manual'), id, valor:positivo,
+    referencia:z.string().trim().min(6).max(160).regex(/^[A-Za-z0-9._-]+$/,'Informe o identificador da transação, sem espaços.')}),
 ]);

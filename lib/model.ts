@@ -7,6 +7,7 @@ export type Sala = {
   valor_cartela_centavos:number; modo_vitoria:Modo; intervalo_pedra_ms:number; contagem_segundos:number;
   reserva_segundos:number; teto_premio_centavos:number; premios_json:Premio[];
   pedras_sorteadas:number[]; status:Status; status_anterior:Status|null; proxima_pedra_em:string|null;
+  encerramento_manual:boolean; configuracao_bloqueada:boolean;
   confirmadas:number;
 };
 export type Cota = {numero_cota:number; status_pagamento:'PENDENTE'|'PAGO'|'CORTESIA'|'EXPIRADA'};
@@ -21,8 +22,9 @@ export type Ganhador = {
   pedra_vitoria:number; qtd_pedras_no_momento:number; comprovante_ref?:string;
 };
 export type Perfil = {nome:string; whatsapp:string; chave_pix:string|null; tipo_chave_pix:string|null; creditos_cartela:number};
-export type Detalhe = {sala:Sala; cotas:Cota[]; cartelas:Cartela[]; ganhadores:Ganhador[]; meusPremios:Ganhador[]; perfil:Perfil|null};
-export type Financeiro = {id:string; bruto:number; premios:number; saldo:number};
-export type Pendente = {id:string; sala_id:string; numero_cota:number; valor_centavos:number; expira_em:string};
-export type PagamentoTardio = {id:string; sala_id:string; valor_centavos:number; transacao_ref:string};
-export type Admin = {salas:Sala[]; financeiro:Financeiro[]; pendentes:Pendente[]; ganhadores:(Ganhador & {chave_pix:string|null; tipo_chave_pix:string|null})[]; tardios:PagamentoTardio[]};
+export type Detalhe = {sala:Sala; cotas:Cota[]; cartelas:Cartela[]; ganhadores:Ganhador[]; meusPremios:Ganhador[]; perfil:Perfil|null; checkoutAutomatico:boolean};
+export type Financeiro = {id:string; bruto:number; premios:number; reembolsos:number; saldo:number};
+export type Pendente = {id:string; sala_id:string; numero_cota:number; valor_centavos:number; expira_em:string; tem_checkout:boolean};
+export type PagamentoTardio = {id:string; sala_id:string; valor_centavos:number; transacao_ref:string;
+  origem:'TARDIO'|'ENCERRAMENTO'; comprovante_ref:string|null; conciliado_em:string|null};
+export type Admin = {salas:Sala[]; financeiro:Financeiro[]; pendentes:Pendente[]; ganhadores:(Ganhador & {chave_pix:string|null; tipo_chave_pix:string|null})[]; tardios:PagamentoTardio[]; checkoutAutomatico:boolean};

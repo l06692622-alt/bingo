@@ -1,43 +1,83 @@
 'use client';
-import {createClient,type SupabaseClient} from '@supabase/supabase-js';
-import {useEffect,useEffectEvent,useState} from 'react';
+import {createAuthClient} from '@neon/auth/next';
+import {createRealtimeClient,type SealedLiveQuery} from '@neon/realtime/client';
+import {useEffect,useEffectEvent} from 'react';
 
-let client:SupabaseClient|undefined;
-export function supabase() {
-  const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  return url&&key ? client??=createClient(url,key) : undefined;
-}
+export const authClient=createAuthClient();
 export const reais=(centavos:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(centavos/100);
+export class ApiErro extends Error {
+  constructor(message:string,public status:number){super(message);}
+}
 
 export async function api<T>(url:string,token?:string|null,body?:object):Promise<T> {
   const headers:Record<string,string>={};
   if(token) headers.Authorization='Bearer '+token;
   if(body) headers['Content-Type']='application/json';
   const res=await fetch(url,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store'});
+  if(!res.headers.get('content-type')?.includes('application/json')) throw new Error('O servidor retornou uma resposta inesperada.');
   const data=await res.json();
-  if(!res.ok) throw new Error(data.erro??'Falha ao consultar o serviço.');
+  if(!res.ok) throw new ApiErro(data.erro??'Falha ao consultar o serviço.',res.status);
   return data as T;
 }
 export const mensagem=(err:unknown)=>err instanceof Error?err.message:'Ocorreu um erro.';
 
-export function useAtualizacoes(recarregar:()=>void) {
+export function linkExterno(valor:string) {
+  const url=URL.parse(valor);
+  return url&&['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;
+}
+
+type RealtimeConfig={disponivel:false}|{disponivel:true;url:string;query:SealedLiveQuery<{revisao:string}>};
+
+export function useAtualizacoes(recarregar:()=>void,sala?:string) {
   const atualiza=useEffectEvent(recarregar);
   useEffect(()=>{
-    const client=supabase();
-    const channel=client?.channel('salas-'+crypto.randomUUID()).on('postgres_changes',
-      {event:'*',schema:'public',table:'atualizacoes'},()=>atualiza()).subscribe();
-    const timer=window.setInterval(()=>atualiza(),5000);
-    return ()=>{window.clearInterval(timer);if (channel&&client) void client.removeChannel(channel);};
-  },[]);
+    let ativo=true;
+    let aoVivo=false;
+    let ultimaConsulta=0;
+    let renovar:number|undefined;
+    let fechar:(()=>void)|undefined;
+    const rota='/api/realtime'+(sala?'?sala='+encodeURIComponent(sala):'');
+    const atualizar=()=>{
+      if(!ativo || document.hidden) return;
+      ultimaConsulta=Date.now();
+      atualiza();
+    };
+    async function conectar() {
+      try {
+        const config=await api<RealtimeConfig>(rota);
+        if(!ativo||!config.disponivel) return;
+        fechar?.();
+        aoVivo=false;
+        const client=createRealtimeClient({url:config.url});
+        const subscription=client.subscribe(config.query);
+        fechar=()=>client.close();
+        let revisao:string|undefined;
+        subscription.onChange(snapshot=>{
+          aoVivo=snapshot.status==='live';
+          const nova=snapshot.data?.[0]?.revisao;
+          if(aoVivo && nova!==revisao){ revisao=nova; atualizar(); }
+        });
+        renovar=window.setTimeout(conectar,Math.max(1000,config.query.expiresAt-Date.now()-10000));
+      } catch {
+        aoVivo=false;
+        if(ativo) renovar=window.setTimeout(conectar,30000);
+      }
+    }
+    void conectar();
+    const timer=window.setInterval(()=>{
+      if(Date.now()-ultimaConsulta>=(aoVivo?20000:sala?2000:4000)) atualizar();
+    },1000);
+    document.addEventListener('visibilitychange',atualizar);
+    return ()=>{
+      ativo=false;
+      window.clearInterval(timer);
+      window.clearTimeout(renovar);
+      document.removeEventListener('visibilitychange',atualizar);
+      fechar?.();
+    };
+  },[sala]);
 }
 
 export function useSessao() {
-  const [token,setToken]=useState<string|null>(null);
-  useEffect(()=>{
-    const client=supabase();
-    const sub=client?.auth.onAuthStateChange((_event,session)=>setToken(session?.access_token??null));
-    return ()=>sub?.data.subscription.unsubscribe();
-  },[]);
-  return token;
+  return authClient.useSession().data?.user?.id??null;
 }
