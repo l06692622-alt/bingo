@@ -1,0 +1,28 @@
+import type {Grade, Modo} from './bingo';
+
+export type Status = 'ABERTA' | 'CONTAGEM' | 'SORTEANDO' | 'ENCERRADA' | 'PAUSADA';
+export type Premio = {valor:number; bonus:number};
+export type Sala = {
+  id:string; titulo:string; codigo_grupo:string; capacidade:number;
+  valor_cartela_centavos:number; modo_vitoria:Modo; intervalo_pedra_ms:number; contagem_segundos:number;
+  reserva_segundos:number; teto_premio_centavos:number; premios_json:Premio[];
+  pedras_sorteadas:number[]; status:Status; status_anterior:Status|null; proxima_pedra_em:string|null;
+  confirmadas:number;
+};
+export type Cota = {numero_cota:number; status_pagamento:'PENDENTE'|'PAGO'|'CORTESIA'|'EXPIRADA'};
+export type Cartela = Cota & {
+  id:string; sala_id:string; usuario_id:string; numeros_cartela:Grade; codigo_carimbo:string;
+  assinatura_hash:string; valor_centavos:number; link_pagamento_ref:string|null; expira_em:string|null;
+};
+export type Ganhador = {
+  id:string; sala_id:string; cartela_id:string; posicao:number; valor_premio_centavos:number;
+  cartela_bonus_ganha:number; status_pix_saida:string; video_url_ou_nota:string|null;
+  video_aprovado:boolean; numeros_cartela:Grade; codigo_carimbo:string; assinatura_hash:string;
+  pedra_vitoria:number; qtd_pedras_no_momento:number; comprovante_ref?:string;
+};
+export type Perfil = {nome:string; whatsapp:string; chave_pix:string|null; tipo_chave_pix:string|null; creditos_cartela:number};
+export type Detalhe = {sala:Sala; cotas:Cota[]; cartelas:Cartela[]; ganhadores:Ganhador[]; meusPremios:Ganhador[]; perfil:Perfil|null};
+export type Financeiro = {id:string; bruto:number; premios:number; saldo:number};
+export type Pendente = {id:string; sala_id:string; numero_cota:number; valor_centavos:number; expira_em:string};
+export type PagamentoTardio = {id:string; sala_id:string; valor_centavos:number; transacao_ref:string};
+export type Admin = {salas:Sala[]; financeiro:Financeiro[]; pendentes:Pendente[]; ganhadores:(Ganhador & {chave_pix:string|null; tipo_chave_pix:string|null})[]; tardios:PagamentoTardio[]};

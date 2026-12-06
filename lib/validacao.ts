@@ -1,0 +1,29 @@
+import {z} from 'zod';
+
+export const id = z.uuid();
+const inteiro = z.number().int().min(0).max(999999999);
+const positivo = inteiro.min(1);
+export const configSala = z.object({
+  titulo:z.string().trim().min(1).max(120), codigo_grupo:z.string().trim().max(80),
+  capacidade:positivo, valor_cartela_centavos:inteiro.refine(n=>n===0 || n>=100,'Checkout mínimo de R$ 1,00'),
+  modo_vitoria:z.enum(['CARTELA_CHEIA','LINHA_OU_CHEIA']),
+  intervalo_pedra_ms:positivo, contagem_segundos:inteiro, reserva_segundos:positivo,
+  teto_premio_centavos:inteiro, premios_json:z.array(z.object({valor:inteiro,bonus:inteiro})).min(1),
+}).refine(s=>s.premios_json.length<=s.capacidade,'Quantidade de prêmios excede a capacidade')
+  .refine(s=>s.premios_json.reduce((sum,p)=>sum+p.valor,0)<=s.teto_premio_centavos,'Soma dos prêmios excede o teto');
+export const perfil = z.object({
+  nome:z.string().trim().min(1).max(120), whatsapp:z.string().transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{10,15}$/)),
+  chave_pix:z.string().trim().max(200), tipo_chave_pix:z.enum(['','CPF','CNPJ','EMAIL','TELEFONE','ALEATORIA']),
+}).refine(p=>Boolean(p.chave_pix)===Boolean(p.tipo_chave_pix),'Informe a chave Pix e seu tipo');
+export const reserva = z.object({sala:id, cota:positivo.optional(), credito:z.boolean(), aceite:z.literal(true)});
+export const pagamento = z.object({order_nsu:id, transaction_nsu:z.string().min(1).max(200), invoice_slug:z.string().min(1).max(200)});
+export const video = z.object({id, video:z.string().trim().min(1).max(1000)});
+export const adminAcao = z.discriminatedUnion('acao',[
+  z.object({acao:z.literal('salvar'), id:id.optional(), sala:configSala}),
+  z.object({acao:z.literal('clonar'), id}),
+  z.object({acao:z.literal('pausar'), id}),
+  z.object({acao:z.literal('retomar'), id}),
+  z.object({acao:z.literal('aprovar-video'), id}),
+  z.object({acao:z.literal('premio-pago'), id, comprovante:z.string().trim().min(1).max(1000)}),
+  z.object({acao:z.literal('confirmar'), pagamento}),
+]);

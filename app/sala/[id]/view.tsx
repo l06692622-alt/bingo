@@ -1,0 +1,238 @@
+'use client';
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import type {Detalhe,Cartela,Ganhador,Perfil,Sala} from '@/lib/model';
+import {api,mensagem,reais,supabase,useAtualizacoes,useSessao} from '@/lib/browser';
+import {faltam} from '@/lib/grade';
+import {Aviso,Premios} from '../../components/catalogo';
+
+function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
+  const falta=faltam(cartela.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria);
+  return <article className="panel cartela">
+    <div className="row spread"><strong>{'numero_cota' in cartela?'Cota '+cartela.numero_cota:cartela.posicao+'º lugar'}</strong>
+      {'status_pagamento' in cartela&&<span className="status">{cartela.status_pagamento}</span>}
+    </div>
+    <div className="grade">{'BINGO'.split('').map(l=><strong key={l}>{l}</strong>)}
+      {cartela.numeros_cartela.flat().map((n,i)=>{
+        const marcada=n===null||sala.pedras_sorteadas.includes(n);
+        return <div className={'celula'+(marcada?' marcada':'')} key={i} aria-label={(n??'Livre')+(marcada?' marcado':'')}>
+          {n??'★'}{marcada&&n!==null&&<b aria-hidden="true">×</b>}
+        </div>;
+      })}
+    </div>
+    <div className="selo">{cartela.codigo_carimbo}</div>
+    <details><summary className="muted">Assinatura SHA-256</summary><code className="selo">{cartela.assinatura_hash}</code></details>
+    {falta===1&&sala.status==='SORTEANDO'&&<strong className="money">Falta 1 pedra!</strong>}
+  </article>;
+}
+function Arena({sala}:{sala:Sala}) {
+  const [som,setSom]=useState(false);
+  const [agora,setAgora]=useState(0);
+  const faladas=useRef(sala.pedras_sorteadas.length);
+  const audio=useRef<AudioContext|null>(null);
+  const ultima=sala.pedras_sorteadas.at(-1);
+  useEffect(()=>{
+    const timer=setInterval(()=>setAgora(Date.now()),200);
+    return ()=>clearInterval(timer);
+  },[]);
+  useEffect(()=>{
+    if(som){
+      for(const pedra of sala.pedras_sorteadas.slice(faladas.current)){
+        if(!('speechSynthesis' in window)){tocarSinal(audio.current);continue;}
+        const voz=new SpeechSynthesisUtterance('Pedra '+pedra);
+        voz.lang='pt-BR';
+        voz.onerror=e=>{if(e.error!=='canceled'&&e.error!=='interrupted') tocarSinal(audio.current);};
+        window.speechSynthesis.speak(voz);
+      }
+    }
+    faladas.current=sala.pedras_sorteadas.length;
+  },[som,sala.pedras_sorteadas]);
+  useEffect(()=>()=>{
+    if('speechSynthesis' in window) window.speechSynthesis.cancel();
+    if(audio.current) void audio.current.close();
+    audio.current=null;
+  },[]);
+  const segundos=sala.proxima_pedra_em&&agora?Math.max(0,Math.ceil((Date.parse(sala.proxima_pedra_em)-agora)/1000)):null;
+  return <section className="panel section" aria-label="Arena ao vivo">
+    <div className="row spread"><h2>Arena ao vivo</h2><button className="secondary" aria-pressed={som} onClick={()=>{
+      if(som) {
+        if('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if(audio.current) void audio.current.suspend();
+      } else {
+        if('AudioContext' in window){
+          audio.current??=new AudioContext();
+          void audio.current.resume();
+        }
+        if('speechSynthesis' in window){
+          const aviso=new SpeechSynthesisUtterance('Som ativado');
+          aviso.lang='pt-BR'; window.speechSynthesis.speak(aviso);
+        }
+      }
+      setSom(!som);
+    }}>{som?'Mutar som':'Ativar voz'}</button></div>
+    <div className="arena">
+      <div className="text-center"><div className="ball ultima" key={ultima} aria-live="polite">{ultima??'–'}</div>
+        <p className="muted">{sala.status==='CONTAGEM'?'Início em '+(segundos??'–')+' s':ultima?'Última pedra':'Aguardando cartelas confirmadas'}</p></div>
+      <div><h3>Histórico · {sala.pedras_sorteadas.length}/75</h3>
+        <div className="pedras">{sala.pedras_sorteadas.map(n=><span key={n}>{n}</span>)}</div>
+      </div>
+    </div>
+  </section>;
+}
+function tocarSinal(audio:AudioContext|null) {
+  if(!audio || audio.state!=='running') return;
+  const sinal=audio.createOscillator();
+  const volume=audio.createGain();
+  sinal.frequency.value=660;
+  volume.gain.setValueAtTime(.12,audio.currentTime);
+  volume.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.24);
+  sinal.connect(volume).connect(audio.destination);
+  sinal.start();
+  sinal.stop(audio.currentTime+.24);
+}
+function PerfilForm({perfil,onSave}:{perfil:Perfil|null;onSave:(dados:object)=>void}) {
+  return <form className="panel stack" onSubmit={e=>{
+    e.preventDefault();onSave(Object.fromEntries(new FormData(e.currentTarget)));
+  }}>
+    <h3>{perfil?'Editar cadastro':'Complete seu cadastro'}</h3>
+    <div className="fields">
+      <label>Nome<input name="nome" autoComplete="name" defaultValue={perfil?.nome} required maxLength={120}/></label>
+      <label>WhatsApp com DDD<input name="whatsapp" type="tel" autoComplete="tel" defaultValue={perfil?.whatsapp} required/></label>
+      <label>Tipo da chave Pix<select name="tipo_chave_pix" defaultValue={perfil?.tipo_chave_pix??''}><option value="">Sem chave</option>
+        {['CPF','CNPJ','EMAIL','TELEFONE','ALEATORIA'].map(v=><option key={v}>{v}</option>)}</select></label>
+      <label>Chave Pix<input name="chave_pix" defaultValue={perfil?.chave_pix??''} maxLength={200}/></label>
+    </div>
+    <div><button>Salvar cadastro</button></div>
+  </form>;
+}
+
+export default function SalaView({id}:{id:string}) {
+  const token=useSessao();
+  const [dados,setDados]=useState<Detalhe>();
+  const [erro,setErro]=useState('');
+  const [status,setStatus]=useState('');
+  const [ocupado,setOcupado]=useState(false);
+  const [aceite,setAceite]=useState(false);
+  const [credito,setCredito]=useState(false);
+  const [cota,setCota]=useState<number>();
+  const requisicao=useRef(0);
+  const retorno=useRef('');
+  const modal=useRef<HTMLDialogElement>(null);
+  const carregar=useCallback(()=>{
+    const n=++requisicao.current;
+    void api<Detalhe>('/api/bingo?sala='+encodeURIComponent(id),token).then(d=>{
+      if(n===requisicao.current) setDados(d);
+    }).catch(e=>{if(n===requisicao.current) setErro(mensagem(e));});
+  },[id,token]);
+  useEffect(carregar,[carregar]);
+  useAtualizacoes(carregar);
+  useEffect(()=>{
+    if(!token) return;
+    const url=new URL(location.href);
+    const order_nsu=url.searchParams.get('order_nsu');
+    const transaction_nsu=url.searchParams.get('transaction_nsu');
+    const invoice_slug=url.searchParams.get('slug');
+    if(!order_nsu||!transaction_nsu||!invoice_slug||retorno.current===order_nsu) return;
+    retorno.current=order_nsu;
+    void api<{status:string}>('/api/bingo',token,{acao:'pagamento',dados:{order_nsu,transaction_nsu,invoice_slug}}).then(r=>{
+      setStatus(r.status==='PAGO'?'Pagamento confirmado.':'Pagamento enviado para conciliação.');
+      history.replaceState(null,'',url.pathname);
+      carregar();
+    }).catch(e=>setErro(mensagem(e)));
+  },[token,carregar]);
+  async function executar(acao:()=>Promise<void>) {
+    setOcupado(true);setErro('');setStatus('');
+    try { await acao();carregar(); } catch(e){setErro(mensagem(e));}
+    finally{setOcupado(false);}
+  }
+  async function pagar(id:string) {
+    const r=await api<{url:string}>('/api/bingo',token,{acao:'checkout',id});
+    location.assign(r.url);
+  }
+  async function emitir(escolhida?:number) {
+    const c=await api<Cartela>('/api/bingo',token,{acao:'reserva',dados:{sala:id,cota:escolhida,credito,aceite}});
+    setCota(undefined);
+    setCredito(false);
+    setAceite(false);
+    if(c.status_pagamento==='PENDENTE') await pagar(c.id);
+    else setStatus('Cartela confirmada.');
+  }
+  async function login(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const email=String(new FormData(e.currentTarget).get('email'));
+    await executar(async()=>{
+      const client=supabase();
+      if(!client) throw new Error('A autenticação Supabase precisa ser configurada.');
+      const {error}=await client.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+'/sala/'+id}});
+      if(error) throw error;
+      setStatus('Abra o link enviado ao seu e-mail para entrar.');
+    });
+  }
+  if(!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
+  const {sala,cotas,cartelas,ganhadores,meusPremios,perfil}=dados;
+  const ocupadas=new Map(cotas.map(c=>[c.numero_cota,c.status_pagamento]));
+  return <>
+    <div className="eyebrow">{sala.codigo_grupo||sala.status}</div>
+    <h1 className="room-title">{sala.titulo}</h1>
+    <div className="row"><span className="status">{sala.status}</span><span className="muted">{sala.confirmadas}/{sala.capacidade} confirmadas</span></div>
+    {erro&&<p role="alert" className="error">{erro}</p>}{status&&<p role="status" className="notice">{status}</p>}
+    <Arena sala={sala}/>
+    <section className="section"><h2>Premiação</h2><Premios sala={sala}/></section>
+    {sala.status==='ABERTA'&&<section className="section stack">
+      <h2>Escolha sua cota</h2><strong className="money">{sala.valor_cartela_centavos?reais(sala.valor_cartela_centavos):'Rodada grátis'}</strong>
+      <Aviso/>
+      <div className="cotas">{Array.from({length:sala.capacidade},(_,i)=>{
+        const numero=i+1; const situacao=ocupadas.get(numero);
+        return <button type="button" className="secondary" data-situacao={situacao??'LIVRE'} title={situacao??'Disponível'} aria-label={'Cota '+numero+' · '+(situacao??'Disponível')}
+          aria-pressed={numero===cota} disabled={!!situacao} key={numero} onClick={()=>setCota(numero)}>{numero}</button>;
+      })}</div>
+      <div className="row legenda-cotas" aria-label="Legenda das cotas">
+        <span data-situacao="LIVRE">Disponível</span><span data-situacao="PENDENTE">Reservada</span><span data-situacao="PAGO">Confirmada</span>
+      </div>
+      {token&&perfil&&<>
+        <label className="row"><input type="checkbox" checked={aceite} onChange={e=>setAceite(e.target.checked)}/> Li os avisos e aceito participar voluntariamente.</label>
+        {sala.valor_cartela_centavos>0&&<label className="row"><input type="checkbox" checked={credito} disabled={!perfil.creditos_cartela} onChange={e=>setCredito(e.target.checked)}/> Usar crédito grátis ({perfil.creditos_cartela} disponíveis)</label>}
+        <div className="row"><button disabled={ocupado||!aceite||!cota||ocupadas.has(cota)} onClick={()=>void executar(()=>emitir(cota))}>Reservar cota {cota??''}</button>
+          <button className="secondary" disabled={ocupado||!aceite||cotas.length>=sala.capacidade} onClick={()=>void executar(()=>emitir())}>Aleatório Rápido</button></div>
+      </>}
+    </section>}
+    {!token&&sala.status!=='ENCERRADA'&&<form className="panel stack" onSubmit={login}><h3>Entre para reservar e ver suas cartelas</h3>
+      <label>E-mail<input name="email" type="email" required autoComplete="email"/></label><div><button disabled={ocupado}>Receber link de acesso</button></div></form>}
+    {!token&&sala.status==='ENCERRADA'&&<details className="panel"><summary>Entrar para enviar depoimento</summary><form className="stack" onSubmit={login}>
+      <label>E-mail<input name="email" type="email" required autoComplete="email"/></label><div><button disabled={ocupado}>Receber link de acesso</button></div></form></details>}
+    {token&&<section className="section">
+      {perfil?<details><summary className="muted">Meu perfil · {perfil.creditos_cartela} crédito(s)</summary>
+        <PerfilForm perfil={perfil} onSave={dados=>void executar(async()=>{await api('/api/bingo',token,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>
+      </details>:<PerfilForm perfil={null} onSave={dados=>void executar(async()=>{await api('/api/bingo',token,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>}
+      <button className="secondary mt-3" onClick={()=>{setDados(undefined);void supabase()?.auth.signOut();}}>Sair</button>
+    </section>}
+    {token&&cartelas.length>0&&<section className="section"><h2>Minhas cartelas</h2><div className="grid-cards">
+      {cartelas.map(c=><div className="stack" key={c.id}><CartelaView cartela={c} sala={sala}/>
+        {c.status_pagamento==='PENDENTE'&&<button disabled={ocupado} onClick={()=>void executar(()=>pagar(c.id))}>Ir para pagamento</button>}
+      </div>)}
+    </div></section>}
+    {!!meusPremios.length&&token&&<section className="section"><h2>Meus prêmios</h2>
+      {meusPremios.map(g=><form className="panel stack" key={g.id} onSubmit={e=>{
+        e.preventDefault();const video=String(new FormData(e.currentTarget).get('video'));
+        void executar(async()=>{await api('/api/bingo',token,{acao:'video',dados:{id:g.id,video}});setStatus('Depoimento enviado.');});
+      }}><h3>{g.posicao}º lugar · {reais(g.valor_premio_centavos)}</h3>
+        {g.video_aprovado?<p>Depoimento aprovado · 1 crédito recebido.</p>:<>
+          <label>Link ou referência do vídeo<textarea name="video" defaultValue={g.video_url_ou_nota??''} maxLength={1000} required/></label>
+          <div><button disabled={ocupado}>Enviar depoimento</button></div></>}
+      </form>)}
+    </section>}
+    {sala.status==='ENCERRADA'&&<section className="section"><h2>Resultado oficial</h2>
+      <div className="stack">{ganhadores.map(g=><article className="panel" key={g.id}><strong>{g.posicao}º lugar · {reais(g.valor_premio_centavos)}</strong>
+        <p>Pedra {g.pedra_vitoria} · {g.qtd_pedras_no_momento} pedras chamadas · Pix {g.status_pix_saida.toLowerCase()}</p>
+        {g.video_aprovado&&g.video_url_ou_nota&&(/^(https?:\/\/)/i.test(g.video_url_ou_nota)
+          ? <a className="selo" href={g.video_url_ou_nota} target="_blank" rel="noreferrer">Ver depoimento aprovado</a>
+          : <p>{g.video_url_ou_nota}</p>)}
+      </article>)}
+      {!!ganhadores.length&&<div><button onClick={()=>modal.current?.showModal()}>Comparar cartelas premiadas</button></div>}
+      </div>
+      <dialog ref={modal} aria-labelledby="titulo-cartelas"><div className="row spread">
+        <h2 id="titulo-cartelas">Cartelas premiadas</h2><form method="dialog"><button className="secondary">Fechar</button></form></div>
+        <div className="grid-cards">{ganhadores.map(g=><CartelaView key={g.id} cartela={g} sala={{...sala,pedras_sorteadas:sala.pedras_sorteadas.slice(0,g.qtd_pedras_no_momento)}}/>)}</div>
+      </dialog>
+    </section>}
+  </>;
+}
