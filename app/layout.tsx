@@ -1,5 +1,6 @@
 import type {Metadata} from 'next';
 import Link from 'next/link';
+import PedraOito from './components/pedra-oito';
 import './globals.css';
 
 export const metadata:Metadata={
@@ -11,7 +12,7 @@ export const dynamic='force-dynamic';
 export default function Layout({children}:{children:React.ReactNode}) {
   return <html lang="pt-BR"><body>
     <header><div className="wrap nav">
-      <Link className="brand" href="/"><span className="brand-icon">✦</span>Bingo<span>da Sorte</span></Link>
+      <Link className="brand" href="/"><PedraOito/>Bingo<span className="brand-accent">da Sorte</span></Link>
       <nav aria-label="Navegação"><Link href="/">Rodadas</Link><Link href="/mural">Mural</Link></nav>
     </div></header>
     <main className="wrap">{children}</main>

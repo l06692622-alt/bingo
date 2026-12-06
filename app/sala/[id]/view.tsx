@@ -7,6 +7,7 @@ import {Aviso,Premios} from '../../components/catalogo';
 import Depoimento from '../../components/depoimento';
 import RoletaDiaria from '../../components/roleta-diaria';
 import AcessoJogador from '../../components/acesso-jogador';
+import PedraOito from '../../components/pedra-oito';
 
 function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
   const falta=faltam(cartela.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria);
@@ -20,7 +21,7 @@ function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
         const marcada=n===null||sala.pedras_sorteadas.includes(n);
         return <div className={'celula'+(n===null?' celula-centro':marcada?' marcada':'')} key={i}
           aria-label={n===null?'Livre · Bingo da Sorte':n+(marcada?' marcado':'')}>
-          {n===null?<strong>BINGO<br/>DA SORTE</strong>:n}{marcada&&n!==null&&<b aria-hidden="true">×</b>}
+          {n===null?<><PedraOito/><strong>BINGO<br/>DA SORTE</strong></>:n}{marcada&&n!==null&&<b aria-hidden="true">×</b>}
         </div>;
       })}
     </div>

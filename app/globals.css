@@ -8,8 +8,10 @@ header,footer{border-block-end:1px solid var(--border);background:#0b1e15}
 .nav,.footer{display:flex;justify-content:space-between;align-items:center;min-height:68px;gap:16px}
 nav{display:flex;gap:22px;font-size:.92rem;color:var(--muted)}
 .brand{display:flex;gap:5px;align-items:center;font-weight:850;letter-spacing:-.05em;font-size:1.25rem;white-space:nowrap}
-.brand span{color:var(--lime)}
-.brand-icon{margin-right:5px;display:grid;place-items:center;border:1px solid var(--border);background:var(--panel);border-radius:50%;width:29px;height:29px}
+.brand-accent{color:var(--lime)}
+.pedra-oito{flex:none;display:grid;place-items:center;inline-size:2rem;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 24%,#f4d68a 0%,#c8993c 42%,#78551c 100%);box-shadow:inset 0 0 0 1px #f2d99377,0 2px 5px #0b1d1480;color:#15241a;line-height:1;letter-spacing:0}
+.pedra-oito>span{display:grid;place-items:center;inline-size:62%;aspect-ratio:1;border-radius:50%;background:#fff4cf;font:900 1rem/1 system-ui,sans-serif}
+.brand .pedra-oito{margin-inline-end:4px}
 main{min-height:calc(100vh - 145px);padding-block:30px 54px}
 footer{border-block:1px solid var(--border) 0;color:var(--muted);font-size:.82rem}
 .hero{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 83% 20%,#376130,#173823 52%,#112a1b 75%);border:1px solid #385b40;border-radius:26px;padding:clamp(25px,6vw,72px);min-height:340px;display:grid;align-content:center}
@@ -63,7 +65,9 @@ progress{width:100%;accent-color:var(--lime);height:11px}
 .pedras{display:flex;flex-wrap:wrap;gap:6px}
 .pedras span{display:grid;place-items:center;width:34px;aspect-ratio:1;background:#203e29;border-radius:50%;font-weight:750}
 .cartela{width:100%;max-width:480px;background:linear-gradient(145deg,#143826,#102218);border-color:#648768}
-.celula.celula-centro{background:#d5aa52;color:#201407;font-size:clamp(.5rem,2.4vw,.84rem);letter-spacing:-.035em;line-height:1;overflow-wrap:anywhere;padding:2px}
+.celula.celula-centro{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#d5aa52;color:#201407;font-size:clamp(.42rem,1.8vw,.72rem);letter-spacing:-.035em;line-height:1;overflow-wrap:anywhere;padding:2px}
+.celula-centro .pedra-oito{inline-size:clamp(.85rem,45%,1.6rem)}
+.celula-centro .pedra-oito>span{font-size:clamp(.49rem,1.7vw,.84rem)}
 .roleta-premios{gap:18px}
 .roleta-disco{width:96px;aspect-ratio:1;border-radius:50%;border:5px solid #dabd70;box-shadow:inset 0 0 0 5px #14291c}
 @media (prefers-reduced-motion:no-preference){
