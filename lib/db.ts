@@ -1,13 +1,19 @@
 import {Pool, type PoolClient} from 'pg';
 import {attachDatabasePool} from '@vercel/functions';
+import {urlPostgres} from './url-postgres';
 
 let pool: Pool | undefined;
 function database() {
   if (pool) return pool;
-  const url = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL;
-  if (!url) throw new Falha('Banco indisponível. A conexão ainda precisa ser configurada.',503);
+  const configuracao = process.env.DATABASE_URL_POOLED?.trim() || process.env.DATABASE_URL?.trim();
+  if (!configuracao) throw new Falha('Banco indisponível. A conexão ainda precisa ser configurada.',503);
+  const url=urlPostgres(configuracao);
+  if(!url) {
+    console.error('Configuração PostgreSQL inválida: a variável precisa conter uma URL postgres ou postgresql.');
+    throw new Falha('Banco indisponível. A URL de conexão está em formato inválido.',503);
+  }
   pool = new Pool({
-    connectionString:url,
+    connectionString:url.href,
     enableChannelBinding:true,
     max:5,
     connectionTimeoutMillis:8000,
