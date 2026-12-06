@@ -2,7 +2,8 @@
 import {useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
 import type {Sala} from '@/lib/model';
-import {api,mensagem,reais,useAtualizacoes} from '@/lib/browser';
+import {api,mensagem,reais,useAtualizacoes,useSessao} from '@/lib/browser';
+import AcessoJogador from './acesso-jogador';
 
 export function Aviso() {
   return <div className="notice"><strong>Participação 100% voluntária.</strong> Ninguém é obrigado a comprar cartela ou a participar. Neste sorteio você pode ganhar ou pode não ganhar. Não há garantia de lucro.</div>;
@@ -12,6 +13,7 @@ export function Premios({sala}:{sala:Sala}) {
 }
 
 export default function Catalogo({mural=false}:{mural?:boolean}) {
+  const {jogador,atualizar}=useSessao();
   const [salas,setSalas]=useState<Sala[]>();
   const [erro,setErro]=useState('');
   const carregar=useCallback(()=>{
@@ -27,6 +29,7 @@ export default function Catalogo({mural=false}:{mural?:boolean}) {
         <div className="hero-art" aria-hidden="true"><span className="ball">27</span><span className="ball">08</span><span className="ball">64</span></div>
       </section>
       <Aviso/>
+      <AcessoJogador jogador={jogador} atualizar={atualizar}/>
     </>}
     <section className="section" aria-live="polite">
       <h2>{mural?'Rodadas encerradas':'Rodadas disponíveis'}</h2>

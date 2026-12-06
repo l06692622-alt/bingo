@@ -1,6 +1,6 @@
 # Bingo da Sorte
 
-Next.js App Router com interface e API no mesmo repositório. PostgreSQL no Neon é a fonte de verdade. O Neon Auth fornece login por código de e-mail, e o Neon Realtime informa alterações nas salas.
+Next.js App Router com interface e API no mesmo repositório. PostgreSQL no Neon é a fonte de verdade. O jogador pode entrar com nome e e-mail numa sessão do navegador, sem envio de código. O Neon Auth continua disponível para sessões verificadas existentes, e o Neon Realtime informa alterações nas salas.
 
 ## Executar
 
@@ -8,7 +8,7 @@ Next.js App Router com interface e API no mesmo repositório. PostgreSQL no Neon
 2. Copie `env.example` para `.env.local`. Configure a URI direta e a URI pooled da mesma branch, a URL do Neon Auth e os segredos. Use a mesma role PostgreSQL para a migration e para a aplicação.
 3. Ative Neon Auth na branch e aplique as migrations com `npm run db:migrate`. O comando usa a conexão direta e registra as migrations concluídas.
    Execute `npm run db:seed` para cadastrar as cinco salas oficiais. Repetir o comando preserva o status e as alterações feitas no painel.
-4. Adicione a origem do aplicativo aos domínios confiáveis do Neon Auth. O login usa código de acesso por e-mail.
+4. Adicione a origem do aplicativo aos domínios confiáveis do Neon Auth se usar autenticação verificada. Para a entrada imediata, o servidor cria um perfil separado e emite um cookie por 30 dias. O e-mail declarado, por si só, não recupera cartelas ou créditos em outro navegador.
 5. Execute `npm run dev` e abra `http://localhost:3000/admin`. Entre com `ADMIN_SECRET` e configure a primeira sala. Capacidade, preço, prêmios, teto total, modo e tempos são definidos no próprio formulário.
 6. Execute `npm run worker` em um processo separado. Para apontá-lo ao Next local, use `WORKER_URL=http://localhost:3000`. Em produção, hospede o worker em um processo supervisionado ou configure um agendador HTTP para chamar `POST /api/cron/sorteio` com `Authorization: Bearer <CRON_SECRET>`. A rota sorteia as pedras que estão no horário e expira reservas em uma chamada. Cada rodada tem trava e próximo horário gravados no banco.
 

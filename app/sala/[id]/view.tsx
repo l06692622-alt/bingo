@@ -1,11 +1,12 @@
 'use client';
-import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import type {Detalhe,Cartela,Ganhador,Perfil,Sala} from '@/lib/model';
-import {api,authClient,mensagem,reais,useAtualizacoes,useSessao} from '@/lib/browser';
+import {api,mensagem,reais,useAtualizacoes,useSessao} from '@/lib/browser';
 import {faltam} from '@/lib/grade';
 import {Aviso,Premios} from '../../components/catalogo';
 import Depoimento from '../../components/depoimento';
 import RoletaDiaria from '../../components/roleta-diaria';
+import AcessoJogador from '../../components/acesso-jogador';
 
 function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
   const falta=faltam(cartela.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria);
@@ -100,7 +101,7 @@ function PerfilForm({perfil,onSave}:{perfil:Perfil|null;onSave:(dados:object)=>v
     <h3>{perfil?'Editar cadastro':'Complete seu cadastro'}</h3>
     <div className="fields">
       <label>Nome<input name="nome" autoComplete="name" defaultValue={perfil?.nome} required maxLength={120}/></label>
-      <label>WhatsApp com DDD<input name="whatsapp" type="tel" autoComplete="tel" defaultValue={perfil?.whatsapp} required/></label>
+      <label>WhatsApp com DDD<input name="whatsapp" type="tel" autoComplete="tel" defaultValue={perfil?.whatsapp??undefined}/></label>
       <label>Tipo da chave Pix<select name="tipo_chave_pix" defaultValue={perfil?.tipo_chave_pix??''}><option value="">Sem chave</option>
         {['CPF','CNPJ','EMAIL','TELEFONE','ALEATORIA'].map(v=><option key={v}>{v}</option>)}</select></label>
       <label>Chave Pix<input name="chave_pix" defaultValue={perfil?.chave_pix??''} maxLength={200}/></label>
@@ -110,8 +111,9 @@ function PerfilForm({perfil,onSave}:{perfil:Perfil|null;onSave:(dados:object)=>v
 }
 
 export default function SalaView({id}:{id:string}) {
-  const usuario=useSessao();
-  const [dados,setDados]=useState<Detalhe>();
+  const {jogador,atualizar}=useSessao();
+  const usuario=jogador?.id??null;
+  const [resposta,setResposta]=useState<{dados:Detalhe;usuario:string|null}>();
   const [erro,setErro]=useState('');
   const [status,setStatus]=useState('');
   const [ocupado,setOcupado]=useState(false);
@@ -119,17 +121,16 @@ export default function SalaView({id}:{id:string}) {
   const [credito,setCredito]=useState(false);
   const [cota,setCota]=useState<number>();
   const [pagina,setPagina]=useState(0);
-  const [emailCodigo,setEmailCodigo]=useState('');
   const requisicao=useRef(0);
   const retorno=useRef('');
   const modal=useRef<HTMLDialogElement>(null);
   const carregar=useCallback(()=>{
     const n=++requisicao.current;
     void api<Detalhe>('/api/bingo?sala='+encodeURIComponent(id)).then(d=>{
-      if(n===requisicao.current) setDados(d);
+      if(n===requisicao.current) setResposta({dados:d,usuario});
     }).catch(e=>{if(n===requisicao.current) setErro(mensagem(e));});
-  },[id]);
-  useEffect(carregar,[carregar,usuario]);
+  },[id,usuario]);
+  useEffect(carregar,[carregar]);
   useAtualizacoes(carregar,id);
   useEffect(()=>{
     if(!usuario) return;
@@ -163,26 +164,14 @@ export default function SalaView({id}:{id:string}) {
     else if(c.status_pagamento==='PENDENTE') setStatus('Cota reservada. Combine o pagamento com a organização e informe o código da reserva antes do vencimento.');
     else setStatus('Cartela confirmada. Confira em Minhas cartelas.');
   }
-  async function login(e:FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form=new FormData(e.currentTarget);
-    await executar(async()=>{
-      if(emailCodigo) {
-        const {error}=await authClient.signIn.emailOtp({email:emailCodigo,otp:String(form.get('otp')).trim()});
-        if(error) throw new Error(error.message||'Não foi possível validar o código.');
-        setEmailCodigo('');
-        setStatus('Você entrou na sua conta.');
-        return;
-      }
-      const email=String(form.get('email')).trim();
-      const {error}=await authClient.emailOtp.sendVerificationOtp({email,type:'sign-in'});
-      if(error) throw new Error(error.message||'Não foi possível enviar o código.');
-      setEmailCodigo(email);
-      setStatus('Digite o código enviado para seu e-mail.');
-    });
-  }
-  if(!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
-  const {sala,cotas,cartelas,ganhadores,meusPremios,perfil}=dados;
+  if(!resposta) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
+  const {dados}=resposta;
+  const {sala,cotas,ganhadores}=dados;
+  const perfilPronto=resposta.usuario===usuario;
+  const privada=perfilPronto?dados:null;
+  const cartelas=privada?.cartelas??[];
+  const meusPremios=privada?.meusPremios??[];
+  const perfil=privada?.perfil??null;
   const ocupadas=new Map(cotas.map(c=>[c.numero_cota,c.status_pagamento]));
   const inicio=Math.min(pagina,Math.floor((sala.capacidade-1)/100))*100;
   const fim=Math.min(inicio+100,sala.capacidade);
@@ -192,7 +181,7 @@ export default function SalaView({id}:{id:string}) {
     <div className="row"><span className="status">{sala.status}</span><span className="muted">{sala.confirmadas}/{sala.capacidade} confirmadas</span></div>
     {erro&&<p role="alert" className="error">{erro}</p>}{status&&<p role="status" className="notice">{status}</p>}
     <section className="section"><h2>Premiação</h2><Premios sala={sala}/></section>
-    <section className="section stack">
+    <section id="escolher-cartela" className="section stack">
       <h2>{sala.status==='ABERTA'?'Escolha sua cartela':'Cartelas da rodada'}</h2>
       <div className="row spread"><strong className="money">{sala.valor_cartela_centavos?reais(sala.valor_cartela_centavos):'Rodada grátis'}</strong>
         <span className="status">{sala.status==='ABERTA'?`${sala.disponiveis} de ${sala.capacidade} disponíveis`:'Reservas fechadas'}</span></div>
@@ -213,7 +202,9 @@ export default function SalaView({id}:{id:string}) {
       <div className="row legenda-cotas" aria-label="Legenda das cotas">
         <span data-situacao="LIVRE">Disponível</span><span data-situacao="PENDENTE">Reservada</span><span data-situacao="PAGO">Confirmada</span>
       </div>
-      {sala.status==='ABERTA'&&(!usuario||!perfil)&&<a href="#acesso-jogador" className="btn">{usuario?'Completar cadastro para reservar':'Entrar ou criar conta para reservar'}</a>}
+      {sala.status==='ABERTA'&&!usuario&&<a href="#acesso-jogador" className="btn">Entrar para reservar</a>}
+      {sala.status==='ABERTA'&&usuario&&!perfilPronto&&<p role="status">Carregando seu perfil…</p>}
+      {sala.status==='ABERTA'&&usuario&&perfilPronto&&!perfil&&<a href="#perfil-jogador" className="btn">Completar cadastro para reservar</a>}
       {sala.status==='ABERTA'&&usuario&&perfil&&<>
         <label className="row"><input type="checkbox" checked={aceite} onChange={e=>setAceite(e.target.checked)}/> Li os avisos e aceito participar voluntariamente.</label>
         {sala.valor_cartela_centavos>0&&<label className="row"><input type="checkbox" checked={credito} disabled={!perfil.creditos_cartela} onChange={e=>setCredito(e.target.checked)}/> Usar crédito grátis ({perfil.creditos_cartela} disponíveis)</label>}
@@ -222,22 +213,16 @@ export default function SalaView({id}:{id:string}) {
           <button className="secondary" disabled={ocupado||!aceite||cotas.length>=sala.capacidade} onClick={()=>void executar(()=>emitir())}>Aleatório Rápido</button></div>
       </>}
     </section>
-    {!usuario&&<form id="acesso-jogador" className="panel stack" onSubmit={login}>
-      <h3>{sala.status==='ENCERRADA'?'Entre para enviar depoimento':'Entre ou crie sua conta por e-mail'}</h3>
-      {emailCodigo?<label>Código enviado para {emailCodigo}<input name="otp" inputMode="numeric" autoComplete="one-time-code" required/></label>
-        :<label>E-mail<input name="email" type="email" required autoComplete="email"/></label>}
-      <div className="row"><button disabled={ocupado}>{emailCodigo?'Confirmar código':'Receber código de acesso'}</button>
-        {emailCodigo&&<button type="button" className="secondary" onClick={()=>setEmailCodigo('')}>Usar outro e-mail</button>}
-      </div>
-    </form>}
-    {usuario&&<section id="acesso-jogador" className="section">
+    <AcessoJogador jogador={jogador} atualizar={sessao=>{
+      ++requisicao.current;
+      atualizar(sessao);
+      setCredito(false);
+    }}/>
+    {usuario&&sala.status==='ABERTA'&&<a className="btn secondary mt-3" href="#escolher-cartela">Continuar para as cartelas</a>}
+    {usuario&&perfilPronto&&<section id="perfil-jogador" className="section">
       {perfil?<details><summary className="muted">Meu perfil · {perfil.creditos_cartela} crédito(s)</summary>
         <PerfilForm perfil={perfil} onSave={dados=>void executar(async()=>{await api('/api/bingo',null,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>
       </details>:<PerfilForm perfil={null} onSave={dados=>void executar(async()=>{await api('/api/bingo',null,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>}
-      <button className="secondary mt-3" disabled={ocupado} onClick={()=>void executar(async()=>{
-        const {error}=await authClient.signOut();
-        if(error) throw new Error(error.message||'Não foi possível sair.');
-      })}>Sair</button>
     </section>}
     <Arena sala={sala}/>
     {usuario&&<RoletaDiaria key={usuario} revisao={cartelas.map(c=>c.id+':'+c.status_pagamento).join(',')}/>}

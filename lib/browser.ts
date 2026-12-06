@@ -1,7 +1,8 @@
 'use client';
 import {createAuthClient} from '@neon/auth/next';
 import {createRealtimeClient,type SealedLiveQuery} from '@neon/realtime/client';
-import {useEffect,useEffectEvent} from 'react';
+import {useCallback,useEffect,useEffectEvent,useRef,useState} from 'react';
+import type {SessaoJogador} from './model';
 
 export const authClient=createAuthClient();
 const moeda=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
@@ -85,5 +86,19 @@ export function useAtualizacoes(recarregar:()=>void,sala?:string) {
 }
 
 export function useSessao() {
-  return authClient.useSession().data?.user?.id??null;
+  const [jogador,setJogador]=useState<SessaoJogador|null>(null);
+  const revisao=useRef(0);
+  const atualizar=useCallback((sessao:SessaoJogador|null)=>{
+    revisao.current++;
+    setJogador(sessao);
+  },[]);
+  useEffect(()=>{
+    let ativo=true;
+    const inicial=revisao.current;
+    void api<{jogador:SessaoJogador|null}>('/api/jogador').then(({jogador})=>{
+      if(ativo&&inicial===revisao.current) setJogador(jogador);
+    }).catch(()=>{});
+    return ()=>{ativo=false;};
+  },[]);
+  return {jogador,atualizar};
 }

@@ -23,4 +23,5 @@ export async function limitar(escopo:string,identidade:string,maximo:number,segu
 export async function limparRegistrosExpirados() {
   await query('delete from public.limites_requisicao where expira_em<=now()');
   await query('delete from public.admin_sessoes where expira_em<=now()');
+  await query('delete from public.jogador_sessoes where expira_em<=now()');
 }

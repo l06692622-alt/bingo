@@ -13,8 +13,12 @@ export const configSala = z.object({
 }).refine(s=>s.premios_json.length<=s.capacidade,'Quantidade de prêmios excede a capacidade')
   .refine(s=>s.teto_premio_centavos<=s.capacidade*s.valor_cartela_centavos,'O teto não pode exceder a arrecadação máxima.')
   .refine(s=>s.premios_json.reduce((sum,p)=>sum+p.valor,0)<=s.teto_premio_centavos,'Soma dos prêmios excede o teto');
+export const entradaJogador=z.strictObject({
+  nome:z.string().trim().min(2,'Informe seu nome.').max(120),
+  email:z.string().trim().toLowerCase().pipe(z.email('Informe um e-mail válido.').max(254)),
+});
 export const perfil = z.object({
-  nome:z.string().trim().min(1).max(120), whatsapp:z.string().transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{10,15}$/)),
+  nome:z.string().trim().min(1).max(120), whatsapp:z.string().transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^(?:\d{10,15})?$/)),
   chave_pix:z.string().trim().max(200), tipo_chave_pix:z.enum(['','CPF','CNPJ','EMAIL','TELEFONE','ALEATORIA']),
 }).refine(p=>Boolean(p.chave_pix)===Boolean(p.tipo_chave_pix),'Informe a chave Pix e seu tipo');
 export const reserva = z.object({sala:id, cota:positivo.optional(), credito:z.boolean(), aceite:z.literal(true)});

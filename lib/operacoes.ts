@@ -37,9 +37,9 @@ export async function detalhe(id:string, uid:string|null):Promise<Detalhe> {
 }
 
 export async function salvarPerfil(uid:string, p:z.infer<typeof perfil>) {
-  await query(`insert into usuarios(id,nome,whatsapp,chave_pix,tipo_chave_pix) values($1,$2,$3,$4,$5)
+  await query(`insert into usuarios(id,identidade_neon,nome,whatsapp,chave_pix,tipo_chave_pix) values($1,$1,$2,$3,$4,$5)
     on conflict(id) do update set nome=excluded.nome,whatsapp=excluded.whatsapp,chave_pix=excluded.chave_pix,tipo_chave_pix=excluded.tipo_chave_pix`,
-    [uid,p.nome,p.whatsapp,p.chave_pix||null,p.tipo_chave_pix||null]);
+    [uid,p.nome,p.whatsapp||null,p.chave_pix||null,p.tipo_chave_pix||null]);
 }
 
 export async function auditoria(db:PoolClient, evento:string, sala:string|null, payload:object) {

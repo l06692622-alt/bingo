@@ -22,7 +22,8 @@ export type Ganhador = {
   video_aprovado:boolean; numeros_cartela:Grade; codigo_carimbo:string; assinatura_hash:string;
   pedra_vitoria:number; qtd_pedras_no_momento:number; comprovante_ref?:string;
 };
-export type Perfil = {nome:string; whatsapp:string; chave_pix:string|null; tipo_chave_pix:string|null; creditos_cartela:number};
+export type Perfil = {nome:string; whatsapp:string|null; chave_pix:string|null; tipo_chave_pix:string|null; creditos_cartela:number};
+export type SessaoJogador = {id:string; nome:string; tipo:'navegador'|'neon'};
 export type Detalhe = {sala:Sala; cotas:Cota[]; cartelas:Cartela[]; ganhadores:Ganhador[]; meusPremios:Ganhador[]; perfil:Perfil|null; checkoutAutomatico:boolean};
 export type Financeiro = {id:string; bruto:number; premios:number; reembolsos:number; saldo:number};
 export type Pendente = {id:string; sala_id:string; numero_cota:number; valor_centavos:number; expira_em:string; tem_checkout:boolean};
