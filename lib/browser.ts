@@ -4,7 +4,13 @@ import {createRealtimeClient,type SealedLiveQuery} from '@neon/realtime/client';
 import {useEffect,useEffectEvent} from 'react';
 
 export const authClient=createAuthClient();
-export const reais=(centavos:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(centavos/100);
+const moeda=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+export function reais(centavos:number|bigint) {
+  if(typeof centavos==='number') return moeda.format(centavos/100);
+  const absoluto=centavos<0n?-centavos:centavos;
+  const centimos=String(absoluto%100n).padStart(2,'0');
+  return (centavos<0n?'-':'')+moeda.formatToParts(absoluto/100n).map(p=>p.type==='fraction'?centimos:p.value).join('');
+}
 export class ApiErro extends Error {
   constructor(message:string,public status:number){super(message);}
 }

@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {configRoleta} from './premios-roleta';
 
 export const id = z.uuid();
 const inteiro = z.number().int().min(0).max(999999999);
@@ -10,6 +11,7 @@ export const configSala = z.object({
   intervalo_pedra_ms:positivo, contagem_segundos:inteiro, reserva_segundos:positivo,
   teto_premio_centavos:inteiro, premios_json:z.array(z.object({valor:inteiro,bonus:inteiro})).min(1),
 }).refine(s=>s.premios_json.length<=s.capacidade,'Quantidade de prêmios excede a capacidade')
+  .refine(s=>s.teto_premio_centavos<=s.capacidade*s.valor_cartela_centavos,'O teto não pode exceder a arrecadação máxima.')
   .refine(s=>s.premios_json.reduce((sum,p)=>sum+p.valor,0)<=s.teto_premio_centavos,'Soma dos prêmios excede o teto');
 export const perfil = z.object({
   nome:z.string().trim().min(1).max(120), whatsapp:z.string().transform(v=>v.replace(/\D/g,'')).pipe(z.string().regex(/^\d{10,15}$/)),
@@ -28,6 +30,7 @@ export const adminAcao = z.discriminatedUnion('acao',[
   z.object({acao:z.literal('premio-pago'), id, comprovante:z.string().trim().min(1).max(1000)}),
   z.object({acao:z.literal('reembolso-confirmado'), transacao:z.string().trim().min(1).max(200), comprovante:z.string().trim().min(1).max(1000)}),
   z.object({acao:z.literal('confirmar'), pagamento}),
+  z.object({acao:z.literal('configurar-roleta'), config:configRoleta}),
   z.object({acao:z.literal('confirmar-manual'), id, valor:positivo,
     referencia:z.string().trim().min(6).max(160).regex(/^[A-Za-z0-9._-]+$/,'Informe o identificador da transação, sem espaços.')}),
 ]);

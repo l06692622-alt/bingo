@@ -5,15 +5,19 @@ import {Falha, query, transaction} from './db';
 import {gerarCartela,sortear} from './bingo';
 import {venceu} from './grade';
 import {checkoutAutomatico,criarCheckout,verificarCheckout} from './checkout';
+import {beneficioNaReserva} from './roleta';
+import {precoComPremio} from './premios-roleta';
 import type {Cartela,Sala,Perfil,Cota,Ganhador,Detalhe} from './model';
 import type {reserva,pagamento,perfil} from './validacao';
 
 export const salasSql = `select s.*, (select count(*)::int from cartelas c where c.sala_id=s.id
   and c.status_pagamento in ('PAGO','CORTESIA')) as confirmadas,
+  s.capacidade-(select count(*)::int from cartelas c where c.sala_id=s.id
+    and (c.status_pagamento in ('PAGO','CORTESIA') or (c.status_pagamento='PENDENTE' and c.expira_em>now()))) as disponiveis,
   (s.status not in ('ABERTA','PAUSADA') or coalesce(s.status_anterior in ('CONTAGEM','SORTEANDO'),false)
     or exists(select 1 from cartelas c where c.sala_id=s.id)) as configuracao_bloqueada from salas s`;
 const premiosSql = `select g.id,g.sala_id,g.cartela_id,g.posicao,g.valor_premio_centavos,g.cartela_bonus_ganha,
-  g.status_pix_saida,g.pedra_vitoria,g.qtd_pedras_no_momento,g.video_aprovado,c.numeros_cartela,c.codigo_carimbo,c.assinatura_hash`;
+  g.status_pix_saida,g.pedra_vitoria,g.qtd_pedras_no_momento,g.video_aprovado,c.numero_cota,c.numeros_cartela,c.codigo_carimbo,c.assinatura_hash`;
 
 export async function detalhe(id:string, uid:string|null):Promise<Detalhe> {
   const [salas,cotas,proprias,publicos,meus,perfis] = await Promise.all([
@@ -79,6 +83,8 @@ export async function encerrarSala(db:PoolClient,id:string) {
     from cartelas c join movimentacoes_credito m on m.referencia_id=c.id::text and m.origem='RESGATE_CARTELA'
     where c.sala_id=$1 order by c.usuario_id,c.id`,[id]);
   for(const c of resgates) await movimentar(db,c.usuario_id,1,'AJUSTE_ADMIN','encerramento:'+c.id);
+  await db.query(`update roleta_giros set cartela_resgatada_id=null where cartela_resgatada_id in
+    (select id from cartelas where sala_id=$1)`,[id]);
   await db.query(`update salas set status='ENCERRADA',status_anterior=null,
     encerramento_manual=true,encerrada_em=clock_timestamp(),proxima_pedra_em=null where id=$1`,[id]);
   await auditoria(db,'SALA_ENCERRADA_MANUALMENTE',id,{status_anterior:sala.status,pedras:sala.pedras_sorteadas.length,
@@ -109,16 +115,22 @@ export async function reservar(uid:string,input:z.infer<typeof reserva>) {
     const s = await travarSala(db,input.sala);
     if(s.status!=='ABERTA') throw new Falha('Sala indisponível para reservas.',409);
     await expirarSala(db,s.id);
-    const {rows:[usuario]} = await db.query('select id from usuarios where id=$1',[uid]);
+    const {rows:[usuario]} = await db.query('select id from usuarios where id=$1 for update',[uid]);
     if(!usuario) throw new Falha('Preencha seu perfil antes de reservar.');
-    const {rows} = await db.query<Cota>('select numero_cota from cartelas where sala_id=$1',[s.id]);
+    const {rows} = await db.query<Cota>('select numero_cota from cartelas where sala_id=$1 order by numero_cota',[s.id]);
     const ocupadas = new Set(rows.map(c=>c.numero_cota));
-    const livres = Array.from({length:s.capacidade},(_,i)=>i+1).filter(c=>!ocupadas.has(c));
-    if(!livres.length) throw new Falha('Todas as cotas estão reservadas ou confirmadas.',409);
-    const cota = input.cota ?? livres[randomInt(livres.length)];
-    if(!livres.includes(cota)) throw new Falha('A cota já está ocupada ou é inválida.',409);
+    const livres=s.capacidade-ocupadas.size;
+    if(livres<=0) throw new Falha('Todas as cotas estão reservadas ou confirmadas.',409);
+    let cota=input.cota;
+    if(cota===undefined){
+      cota=randomInt(1,livres+1);
+      for(const atual of rows){if(atual.numero_cota>cota) break; cota++;}
+    }
+    if(cota<1||cota>s.capacidade||ocupadas.has(cota)) throw new Falha('A cota já está ocupada ou é inválida.',409);
     const credito = input.credito && s.valor_cartela_centavos>0;
-    const cortesia = credito || s.valor_cartela_centavos===0;
+    const beneficio=!credito&&s.valor_cartela_centavos>0?await beneficioNaReserva(db,uid,s.valor_cartela_centavos):undefined;
+    const total=credito?0:beneficio?precoComPremio(s.valor_cartela_centavos,beneficio):s.valor_cartela_centavos;
+    const cortesia=total===0;
     for(let tentativa=0;tentativa<10;tentativa++){
       const {grade,hash,carimbo} = gerarCartela();
       const {rows:[c]} = await db.query<Cartela>(`insert into cartelas(sala_id,usuario_id,numero_cota,numeros_cartela,
@@ -126,10 +138,11 @@ export async function reservar(uid:string,input:z.infer<typeof reserva>) {
         values($1,$2,$3,$4,$5,$6,$7,$8,case when $7='PENDENTE' then clock_timestamp()+$9::int*interval '1 second' end,
           case when $7='CORTESIA' then clock_timestamp() end)
         on conflict do nothing returning *`,
-        [s.id,uid,cota,JSON.stringify(grade),hash,carimbo,cortesia?'CORTESIA':'PENDENTE',cortesia?0:s.valor_cartela_centavos,s.reserva_segundos]);
+        [s.id,uid,cota,JSON.stringify(grade),hash,carimbo,cortesia?'CORTESIA':'PENDENTE',total,s.reserva_segundos]);
       if(!c) continue;
       if(credito) await movimentar(db,uid,-1,'RESGATE_CARTELA',c.id);
-      await auditoria(db,'CARTELA_RESERVADA',s.id,{cartela:c.id,cota,aceite:true,status:c.status_pagamento});
+      if(beneficio) await db.query('update roleta_giros set cartela_resgatada_id=$2 where id=$1',[beneficio.id,c.id]);
+      await auditoria(db,'CARTELA_RESERVADA',s.id,{cartela:c.id,cota,aceite:true,status:c.status_pagamento,valor:total,giro:beneficio?.id});
       if(cortesia) await confirmarInicio(db,s);
       return c;
     }

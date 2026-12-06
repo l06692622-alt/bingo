@@ -5,9 +5,12 @@ function tirarAspas(valor:string) {
     : valor;
 }
 
+export function valorEnv(valor:string,nome:RegExp) {
+  return tirarAspas(tirarAspas(valor.trim()).replace(nome,'').trim());
+}
+
 export function urlPostgres(valor:string) {
-  const semAtribuicao=tirarAspas(valor.trim()).replace(/^(?:export\s+)?DATABASE_URL(?:_POOLED)?\s*=\s*/,'');
-  const url=URL.parse(tirarAspas(semAtribuicao.trim()));
+  const url=URL.parse(valorEnv(valor,/^(?:export\s+)?DATABASE_URL(?:_POOLED)?\s*=\s*/));
   if(!url?.hostname||!['postgresql:','postgres:'].includes(url.protocol)) return null;
   return url;
 }

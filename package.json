@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "security:secrets": "node scripts/security-check.mjs",
     "security:check": "npm run security:secrets && npm audit --audit-level=low && npm run typecheck && npm run lint",
-    "security:bundle": "node scripts/security-check.mjs --worktree --bundle"
+    "security:bundle": "node scripts/security-check.mjs --worktree --bundle",
+    "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts"
   },
   "dependencies": {
     "@neon/auth": "^0.8.2",

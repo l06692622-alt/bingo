@@ -36,7 +36,7 @@ export default function Catalogo({mural=false}:{mural?:boolean}) {
       <div className="grid-cards">{salas?.map(s=><article className="panel stack" key={s.id}>
         <div><div className="eyebrow">{s.codigo_grupo||s.status}</div><h3>{s.titulo}</h3></div>
         {!mural&&<>
-          <div className="row spread"><span className="money">{s.valor_cartela_centavos?reais(s.valor_cartela_centavos):'Rodada grátis'}</span><span className="muted">{s.confirmadas}/{s.capacidade} vagas</span></div>
+          <div className="row spread"><span className="money">{s.valor_cartela_centavos?reais(s.valor_cartela_centavos):'Rodada grátis'}</span><span className="muted">{s.disponiveis} de {s.capacidade} disponíveis</span></div>
           <progress aria-label="Vagas confirmadas" max={s.capacidade} value={s.confirmadas}/>
           <Premios sala={s}/>
         </>}

@@ -7,11 +7,15 @@ Next.js App Router com interface e API no mesmo repositório. PostgreSQL no Neon
 1. Use Node.js 22 ou mais recente. Instale com `npm install`.
 2. Copie `env.example` para `.env.local`. Configure a URI direta e a URI pooled da mesma branch, a URL do Neon Auth e os segredos. Use a mesma role PostgreSQL para a migration e para a aplicação.
 3. Ative Neon Auth na branch e aplique as migrations com `npm run db:migrate`. O comando usa a conexão direta e registra as migrations concluídas.
+   Execute `npm run db:seed` para cadastrar as cinco salas oficiais. Repetir o comando preserva o status e as alterações feitas no painel.
 4. Adicione a origem do aplicativo aos domínios confiáveis do Neon Auth. O login usa código de acesso por e-mail.
 5. Execute `npm run dev` e abra `http://localhost:3000/admin`. Entre com `ADMIN_SECRET` e configure a primeira sala. Capacidade, preço, prêmios, teto total, modo e tempos são definidos no próprio formulário.
 6. Execute `npm run worker` em um processo separado. Para apontá-lo ao Next local, use `WORKER_URL=http://localhost:3000`. Em produção, hospede o worker em um processo supervisionado ou configure um agendador HTTP para chamar `POST /api/cron/sorteio` com `Authorization: Bearer <CRON_SECRET>`. A rota sorteia as pedras que estão no horário e expira reservas em uma chamada. Cada rodada tem trava e próximo horário gravados no banco.
 
 ## Checkout e operação
+
+- A roleta diária exige uma cartela paga confirmada e aguarda 24 horas entre giros. As chances são proporcionais aos pesos configurados no painel. Um benefício é usado por reserva paga em ordem de obtenção, sem acumular com crédito avulso. A liberação de uma reserva vencida disponibiliza o benefício novamente.
+- O teto dos prêmios é limitado à arrecadação máxima da sala. A margem projetada usa vagas e preço de tabela. O resumo de caixa é calculado com os valores efetivamente confirmados e reembolsados.
 
 - Deixe `INFINITEPAY_API_KEY` em branco para operar manualmente. A reserva paga mostra ao jogador o código, o valor e a validade. Depois de identificar o recebimento no extrato, o operador confirma a reserva no painel com o valor recebido e o identificador único da transação. Uma reserva expirada ou uma transação reaproveitada não libera cartela.
 - Para ativar o checkout automático futuramente, configure `INFINITEPAY_API_KEY` e `APP_URL` pública HTTPS. Webhook, retorno autenticado e baixa administrativa verificam o pagamento no provedor. A baixa pelo provedor usa o código da fatura e a referência da transação.

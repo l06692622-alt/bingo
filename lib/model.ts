@@ -1,4 +1,5 @@
 import type {Grade, Modo} from './bingo';
+import type {ConfigRoleta} from './premios-roleta';
 
 export type Status = 'ABERTA' | 'CONTAGEM' | 'SORTEANDO' | 'ENCERRADA' | 'PAUSADA';
 export type Premio = {valor:number; bonus:number};
@@ -8,7 +9,7 @@ export type Sala = {
   reserva_segundos:number; teto_premio_centavos:number; premios_json:Premio[];
   pedras_sorteadas:number[]; status:Status; status_anterior:Status|null; proxima_pedra_em:string|null;
   encerramento_manual:boolean; configuracao_bloqueada:boolean;
-  confirmadas:number;
+  confirmadas:number; disponiveis:number;
 };
 export type Cota = {numero_cota:number; status_pagamento:'PENDENTE'|'PAGO'|'CORTESIA'|'EXPIRADA'};
 export type Cartela = Cota & {
@@ -16,7 +17,7 @@ export type Cartela = Cota & {
   assinatura_hash:string; valor_centavos:number; link_pagamento_ref:string|null; expira_em:string|null;
 };
 export type Ganhador = {
-  id:string; sala_id:string; cartela_id:string; posicao:number; valor_premio_centavos:number;
+  id:string; sala_id:string; cartela_id:string; numero_cota:number; posicao:number; valor_premio_centavos:number;
   cartela_bonus_ganha:number; status_pix_saida:string; video_url_ou_nota:string|null;
   video_aprovado:boolean; numeros_cartela:Grade; codigo_carimbo:string; assinatura_hash:string;
   pedra_vitoria:number; qtd_pedras_no_momento:number; comprovante_ref?:string;
@@ -27,4 +28,4 @@ export type Financeiro = {id:string; bruto:number; premios:number; reembolsos:nu
 export type Pendente = {id:string; sala_id:string; numero_cota:number; valor_centavos:number; expira_em:string; tem_checkout:boolean};
 export type PagamentoTardio = {id:string; sala_id:string; valor_centavos:number; transacao_ref:string;
   origem:'TARDIO'|'ENCERRAMENTO'; comprovante_ref:string|null; conciliado_em:string|null};
-export type Admin = {salas:Sala[]; financeiro:Financeiro[]; pendentes:Pendente[]; ganhadores:(Ganhador & {chave_pix:string|null; tipo_chave_pix:string|null})[]; tardios:PagamentoTardio[]; checkoutAutomatico:boolean};
+export type Admin = {salas:Sala[]; financeiro:Financeiro[]; pendentes:Pendente[]; ganhadores:(Ganhador & {chave_pix:string|null; tipo_chave_pix:string|null})[]; tardios:PagamentoTardio[]; checkoutAutomatico:boolean; roleta:ConfigRoleta};

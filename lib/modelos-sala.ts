@@ -1,13 +1,11 @@
 const valores = [
-  {titulo:'Inauguração Grátis', valor:0, premios:[0], teto:0},
-  {titulo:'Entrada', valor:700, premios:[8000,1500,1500,1500], teto:12500},
-  {titulo:'Intermediária', valor:1999, premios:[25000,3000,3000,3000,3000], teto:37000},
-  {titulo:'Padrão', valor:3999, premios:[60000,5000,5000,5000,5000,5000], teto:85000},
-  {titulo:'Premium', valor:6999, premios:[100000,10000,10000,10000,10000,10000], teto:150000},
+  {codigo_modelo:'demo',titulo:'Sala Demonstração',codigo_grupo:'DEMO',valor:0,premios:[{valor:0,bonus:1}]},
+  {codigo_modelo:'basica',titulo:'Sala Básica',codigo_grupo:'BASICA',valor:700,premios:[6000,1500,1500,1500,1500].map(valor=>({valor,bonus:0}))},
+  {codigo_modelo:'media',titulo:'Sala Média',codigo_grupo:'MEDIA',valor:1999,premios:[20000,2500,2500,2500,2500].map(valor=>({valor,bonus:0}))},
+  {codigo_modelo:'premium',titulo:'Sala Premium',codigo_grupo:'PREMIUM',valor:3999,premios:[50000,5000,5000,5000,5000].map(valor=>({valor,bonus:0}))},
+  {codigo_modelo:'elite',titulo:'Sala Elite',codigo_grupo:'ELITE',valor:6999,premios:[100000,5000,5000,5000,5000,5000].map(valor=>({valor,bonus:0}))},
 ];
-
-export const modelosSala=valores.map(({titulo,valor,premios,teto})=>({
-  titulo,capacidade:25,valor_cartela_centavos:valor,teto_premio_centavos:teto,
-  modo_vitoria:'CARTELA_CHEIA' as const,intervalo_pedra_ms:4500,contagem_segundos:10,reserva_segundos:600,
-  premios_json:premios.map(valor=>({valor,bonus:0})),
+export const modelosSala=valores.map(({valor,premios,...modelo})=>({
+  ...modelo,capacidade:25,valor_cartela_centavos:valor,teto_premio_centavos:premios.reduce((s,p)=>s+p.valor,0),
+  modo_vitoria:'CARTELA_CHEIA' as const,intervalo_pedra_ms:4500,contagem_segundos:10,reserva_segundos:600,premios_json:premios,
 }));

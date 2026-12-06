@@ -2,11 +2,12 @@ import type {z} from 'zod';
 import {Falha,query,transaction} from './db';
 import {alternarSala,aprovarVideo,auditoria,confirmarPagamento,confirmarPagamentoManual,encerrarSala,salasSql,travarSala} from './operacoes';
 import {checkoutAutomatico} from './checkout';
+import {lerConfigRoleta} from './roleta';
 import type {configSala,adminAcao} from './validacao';
 import type {Admin,Sala,Financeiro,Pendente,PagamentoTardio} from './model';
 
 export async function painel():Promise<Admin> {
-  const [salas,financeiro,pendentes,ganhadores,tardios] = await Promise.all([
+  const [salas,financeiro,pendentes,ganhadores,tardios,roleta] = await Promise.all([
     query<Sala>(salasSql+' order by s.criado_em desc'),
     query<Financeiro>(`select id,bruto,premios,reembolsos,bruto-premios-reembolsos as saldo from
       (select s.id,coalesce((select sum(valor_centavos) from cartelas where sala_id=s.id and status_pagamento='PAGO'),0)::float8 bruto,
@@ -15,12 +16,13 @@ export async function painel():Promise<Admin> {
         and conciliado_em is not null),0)::float8 reembolsos from salas s) t`),
     query<Pendente>(`select id,sala_id,numero_cota,valor_centavos,expira_em,link_pagamento_ref is not null as tem_checkout from cartelas
       where status_pagamento='PENDENTE' and expira_em>now() order by expira_em`),
-    query<Admin['ganhadores'][number]>(`select g.*,u.chave_pix,u.tipo_chave_pix,c.codigo_carimbo
+    query<Admin['ganhadores'][number]>(`select g.*,u.chave_pix,u.tipo_chave_pix,c.codigo_carimbo,c.numero_cota
       from ganhadores g join usuarios u on u.id=g.usuario_id join cartelas c on c.id=g.cartela_id order by g.criado_em desc`),
     query<PagamentoTardio>(`select id,sala_id,valor_centavos,transacao_ref,origem,comprovante_ref,conciliado_em
       from pagamentos_tardios order by conciliado_em nulls first,criado_em desc`),
+    lerConfigRoleta(),
   ]);
-  return {salas:salas.rows,financeiro:financeiro.rows,pendentes:pendentes.rows,ganhadores:ganhadores.rows,tardios:tardios.rows,checkoutAutomatico:checkoutAutomatico()};
+  return {salas:salas.rows,financeiro:financeiro.rows,pendentes:pendentes.rows,ganhadores:ganhadores.rows,tardios:tardios.rows,checkoutAutomatico:checkoutAutomatico(),roleta};
 }
 
 const campos = ['titulo','codigo_grupo','capacidade','valor_cartela_centavos','modo_vitoria','intervalo_pedra_ms',
@@ -31,6 +33,10 @@ export async function administrar(a:z.infer<typeof adminAcao>) {
   if(a.acao==='confirmar-manual') return confirmarPagamentoManual(a.id,a.valor,a.referencia);
   return transaction(async db=>{
     switch(a.acao) {
+      case 'configurar-roleta':
+        await db.query('update roleta_config set ativa=$1,premios=$2 where id=1',[a.config.ativa,JSON.stringify(a.config.premios)]);
+        await auditoria(db,'ROLETA_CONFIGURADA',null,a.config);
+        return;
       case 'salvar':
       case 'clonar': {
         const sala:z.infer<typeof configSala> = a.acao==='clonar' ? await travarSala(db,a.id) : a.sala;

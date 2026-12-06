@@ -5,10 +5,22 @@ import {ApiErro,api,mensagem,reais,useAtualizacoes} from '@/lib/browser';
 import {configSala} from '@/lib/validacao';
 import {modelosSala} from '@/lib/modelos-sala';
 import Depoimento from '../components/depoimento';
+import RoletaForm from './roleta-form';
+
+function Margem({capacidade,preco,premios}:{capacidade:number;preco:number;premios:number}){
+  if(!Number.isSafeInteger(capacidade)||!Number.isSafeInteger(preco)||!Number.isSafeInteger(premios)) return null;
+  const arrecadacao=BigInt(capacidade)*BigInt(preco);
+  return <dl className="fields">
+    <div><dt>Arrecadação máxima</dt><dd className="money">{reais(arrecadacao)}</dd></div>
+    <div><dt>Prêmios em dinheiro</dt><dd className="money">{reais(premios)}</dd></div>
+    <div><dt>Margem projetada antes de taxas e descontos</dt><dd className="money">{reais(arrecadacao-BigInt(premios))}</dd></div>
+  </dl>;
+}
 
 function FormSala({sala,onSave}:{sala?:Sala;onSave:(a:object)=>void}) {
   const formulario=useRef<HTMLFormElement>(null);
   const [premios,setPremios]=useState(sala?.premios_json??[{valor:0,bonus:0}]);
+  const [projecao,setProjecao]=useState({capacidade:sala?.capacidade??0,preco:sala?.valor_cartela_centavos??0});
   const bloqueada=sala?.configuracao_bloqueada??false;
   const campos=[
     ['capacidade','Capacidade'],['valor_cartela_centavos','Preço em centavos'],
@@ -23,7 +35,13 @@ function FormSala({sala,onSave}:{sala?:Sala;onSave:(a:object)=>void}) {
     const dados={...regras,titulo:f.get('titulo'),codigo_grupo:f.get('codigo_grupo')};
     onSave({acao:'salvar',id:sala?.id,sala:dados});
   }
-  return <form ref={formulario} className="panel stack" onSubmit={salvar}>
+  return <form ref={formulario} className="panel stack" onSubmit={salvar} onInput={e=>{
+    const campo=e.target;
+    if(campo instanceof HTMLInputElement&&(campo.name==='capacidade'||campo.name==='valor_cartela_centavos')){
+      const dados=new FormData(e.currentTarget);
+      setProjecao({capacidade:Number(dados.get('capacidade')),preco:Number(dados.get('valor_cartela_centavos'))});
+    }
+  }}>
     <h3>{sala?'Editar '+sala.titulo:'Criar sala'}</h3>
     {!sala&&<fieldset className="stack">
       <legend>Preenchimento rápido</legend>
@@ -34,7 +52,8 @@ function FormSala({sala,onSave}:{sala?:Sala;onSave:(a:object)=>void}) {
           if(input instanceof HTMLInputElement||input instanceof HTMLSelectElement) input.value=String(valor);
         }
         setPremios(premios_json.map(p=>({...p})));
-      }}>{modelo.titulo}{modelo.valor_cartela_centavos>0&&' · '+reais(modelo.valor_cartela_centavos)}</button>)}</div>
+        setProjecao({capacidade:valores.capacidade,preco:valores.valor_cartela_centavos});
+      }} data-modelo={modelo.codigo_modelo}>{modelo.titulo}{modelo.valor_cartela_centavos>0&&' · '+reais(modelo.valor_cartela_centavos)}</button>)}</div>
     </fieldset>}
     <div className="fields">
       <label>Título<input name="titulo" required maxLength={120} defaultValue={sala?.titulo}/></label>
@@ -54,6 +73,7 @@ function FormSala({sala,onSave}:{sala?:Sala;onSave:(a:object)=>void}) {
       }}/></label>
       <button type="button" className="secondary self-end" disabled={premios.length===1} onClick={()=>setPremios(list=>list.filter((_,k)=>k!==i))}>Remover posição</button>
     </fieldset>)}
+    <Margem {...projecao} premios={premios.reduce((s,p)=>s+p.valor,0)}/>
     <div className="row"><button type="button" className="secondary" disabled={bloqueada} onClick={()=>setPremios(list=>[...list,{valor:0,bonus:0}])}>Adicionar posição</button><button>Salvar sala</button></div>
   </form>;
 }
@@ -156,6 +176,7 @@ export default function Painel(){
           </div>
         </article>;
       })}</div></section>
+      <RoletaForm config={dados.roleta} ocupado={ocupado} salvar={config=>void fazer({acao:'configurar-roleta',config})}/>
       <section className="section"><h2>Pagamentos de entrada</h2>
         {!dados.pendentes.length&&<p className="muted">Nenhuma reserva pendente.</p>}
         {dados.pendentes.map(p=>{
