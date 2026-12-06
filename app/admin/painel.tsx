@@ -187,7 +187,7 @@ export default function Painel(){
             if(window.confirm('Você conferiu o recebimento no extrato? Esta ação confirma a cota.'))
               void fazer({acao:'confirmar-manual',id:p.id,valor:Number(f.get('valor')),referencia:f.get('transacao')});
           } else void fazer({acao:'confirmar',pagamento:{order_nsu:p.id,transaction_nsu:f.get('transacao'),invoice_slug:f.get('fatura')}});
-        }}><h3>{dados.salas.find(s=>s.id===p.sala_id)?.titulo} · Cota {p.numero_cota} · {reais(p.valor_centavos)}</h3>
+        }}><h3>{dados.salas.find(s=>s.id===p.sala_id)?.titulo} · {p.numero_cota===null?`Pedido com ${p.quantidade} cartela(s)`:`Cota ${p.numero_cota}`} · {reais(p.valor_centavos)}</h3>
           <code className="selo">{p.id}</code>
           {manual?<div className="fields"><label>Valor recebido em centavos<input required type="number" min={1} name="valor"/></label>
             <label>ID da transação no extrato<input required name="transacao" minLength={6} maxLength={160}/></label></div>

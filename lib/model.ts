@@ -15,7 +15,9 @@ export type Cota = {numero_cota:number; status_pagamento:'PENDENTE'|'PAGO'|'CORT
 export type Cartela = Cota & {
   id:string; sala_id:string; usuario_id:string; numeros_cartela:Grade; codigo_carimbo:string;
   assinatura_hash:string; valor_centavos:number; link_pagamento_ref:string|null; expira_em:string|null;
+  pedido_id:string|null;
 };
+export type PedidoPendente={id:string;valor_centavos:number;expira_em:string;quantidade_paga:number};
 export type Ganhador = {
   id:string; sala_id:string; cartela_id:string; numero_cota:number; posicao:number; valor_premio_centavos:number;
   cartela_bonus_ganha:number; status_pix_saida:string; video_url_ou_nota:string|null;
@@ -24,9 +26,9 @@ export type Ganhador = {
 };
 export type Perfil = {nome:string; whatsapp:string|null; chave_pix:string|null; tipo_chave_pix:string|null; creditos_cartela:number};
 export type SessaoJogador = {id:string; nome:string; tipo:'navegador'|'neon'};
-export type Detalhe = {sala:Sala; cotas:Cota[]; cartelas:Cartela[]; ganhadores:Ganhador[]; meusPremios:Ganhador[]; perfil:Perfil|null; checkoutAutomatico:boolean};
+export type Detalhe = {sala:Sala; cotas:Cota[]; cartelas:Cartela[]; pedidos:PedidoPendente[]; ganhadores:Ganhador[]; meusPremios:Ganhador[]; perfil:Perfil|null; checkoutAutomatico:boolean};
 export type Financeiro = {id:string; bruto:number; premios:number; reembolsos:number; saldo:number};
-export type Pendente = {id:string; sala_id:string; numero_cota:number; valor_centavos:number; expira_em:string; tem_checkout:boolean};
+export type Pendente = {id:string; sala_id:string; numero_cota:number|null; quantidade:number; valor_centavos:number; expira_em:string; tem_checkout:boolean};
 export type PagamentoTardio = {id:string; sala_id:string; valor_centavos:number; transacao_ref:string;
   origem:'TARDIO'|'ENCERRAMENTO'; comprovante_ref:string|null; conciliado_em:string|null};
 export type Admin = {salas:Sala[]; financeiro:Financeiro[]; pendentes:Pendente[]; ganhadores:(Ganhador & {chave_pix:string|null; tipo_chave_pix:string|null})[]; tardios:PagamentoTardio[]; checkoutAutomatico:boolean; roleta:ConfigRoleta};

@@ -1,6 +1,7 @@
 import type {z} from 'zod';
 import {Falha,query,transaction} from './db';
-import {alternarSala,aprovarVideo,auditoria,confirmarPagamento,confirmarPagamentoManual,encerrarSala,salasSql,travarSala} from './operacoes';
+import {alternarSala,aprovarVideo,auditoria,encerrarSala,salasSql,travarSala} from './operacoes';
+import {confirmarEntrada,confirmarEntradaManual} from './lotes';
 import {checkoutAutomatico} from './checkout';
 import {lerConfigRoleta} from './roleta';
 import type {configSala,adminAcao} from './validacao';
@@ -14,8 +15,10 @@ export async function painel():Promise<Admin> {
       coalesce((select sum(valor_premio_centavos) from ganhadores where sala_id=s.id),0)::float8 premios,
       coalesce((select sum(valor_centavos) from pagamentos_tardios where sala_id=s.id and origem='ENCERRAMENTO'
         and conciliado_em is not null),0)::float8 reembolsos from salas s) t`),
-    query<Pendente>(`select id,sala_id,numero_cota,valor_centavos,expira_em,link_pagamento_ref is not null as tem_checkout from cartelas
-      where status_pagamento='PENDENTE' and expira_em>now() order by expira_em`),
+    query<Pendente>(`select id,sala_id,numero_cota,1 as quantidade,valor_centavos,expira_em,link_pagamento_ref is not null as tem_checkout
+      from cartelas where pedido_id is null and status_pagamento='PENDENTE' and expira_em>now()
+      union all select id,sala_id,null::int,quantidade_paga,valor_centavos,expira_em,link_pagamento_ref is not null
+      from pedidos_cartelas where status='PENDENTE' and expira_em>now() order by expira_em`),
     query<Admin['ganhadores'][number]>(`select g.*,u.chave_pix,u.tipo_chave_pix,c.codigo_carimbo,c.numero_cota
       from ganhadores g join usuarios u on u.id=g.usuario_id join cartelas c on c.id=g.cartela_id order by g.criado_em desc`),
     query<PagamentoTardio>(`select id,sala_id,valor_centavos,transacao_ref,origem,comprovante_ref,conciliado_em
@@ -29,8 +32,8 @@ const campos = ['titulo','codigo_grupo','capacidade','valor_cartela_centavos','m
   'contagem_segundos','reserva_segundos','teto_premio_centavos','premios_json'] as const;
 
 export async function administrar(a:z.infer<typeof adminAcao>) {
-  if(a.acao==='confirmar') return confirmarPagamento(a.pagamento,'ADMIN');
-  if(a.acao==='confirmar-manual') return confirmarPagamentoManual(a.id,a.valor,a.referencia);
+  if(a.acao==='confirmar') return confirmarEntrada(a.pagamento,'ADMIN');
+  if(a.acao==='confirmar-manual') return confirmarEntradaManual(a.id,a.valor,a.referencia);
   return transaction(async db=>{
     switch(a.acao) {
       case 'configurar-roleta':

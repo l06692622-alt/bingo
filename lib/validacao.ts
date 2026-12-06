@@ -22,6 +22,10 @@ export const perfil = z.object({
   chave_pix:z.string().trim().max(200), tipo_chave_pix:z.enum(['','CPF','CNPJ','EMAIL','TELEFONE','ALEATORIA']),
 }).refine(p=>Boolean(p.chave_pix)===Boolean(p.tipo_chave_pix),'Informe a chave Pix e seu tipo');
 export const reserva = z.object({sala:id, cota:positivo.optional(), credito:z.boolean(), aceite:z.literal(true)});
+const cotasLote=z.array(positivo).min(1).max(100)
+  .refine(cotas=>new Set(cotas).size===cotas.length,'Selecione cotas diferentes.');
+export const cotacaoLote=z.strictObject({sala:id,cotas:cotasLote,credito:z.boolean()});
+export const reservaLote=cotacaoLote.extend({aceite:z.literal(true),total:inteiro,chave:id});
 export const pagamento = z.object({order_nsu:id, transaction_nsu:z.string().min(1).max(200), invoice_slug:z.string().min(1).max(200)});
 export const video = z.object({id, video:z.string().trim().min(1).max(1000)});
 export const adminAcao = z.discriminatedUnion('acao',[

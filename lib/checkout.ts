@@ -27,13 +27,14 @@ async function chamar(caminho:string, payload:object): Promise<unknown> {
   }
 }
 
-export async function criarCheckout(c:Cartela) {
+export async function criarCheckout(c:Pick<Cartela,'id'|'sala_id'|'valor_centavos'|'expira_em'>,
+  itens:{description:string;price:number;quantity:number}[]=[{description:'Cartela Bingo da Sorte',price:c.valor_centavos,quantity:1}]) {
   const base = process.env.APP_URL;
   if (!base || !c.expira_em) throw new Falha('Checkout indisponível.',503);
   const url = new URL(base);
   if (url.protocol !== 'https:') throw new Falha('Configure o endereço HTTPS para receber pagamentos.',503);
   const retorno = await chamar('links',{
-    items:[{description:'Cartela Bingo da Sorte',price:c.valor_centavos,quantity:1}],
+    items:itens,
     order_nsu:c.id,
     redirect_url:new URL('/sala/'+c.sala_id,base).href,
     webhook_url:new URL('/api/webhooks/infinitepay',base).href,

@@ -8,6 +8,8 @@ import Depoimento from '../../components/depoimento';
 import RoletaDiaria from '../../components/roleta-diaria';
 import AcessoJogador from '../../components/acesso-jogador';
 import PedraOito from '../../components/pedra-oito';
+import type {ModeloCartela} from '@/lib/catalogo-cartelas';
+import type {CotacaoLote} from '@/lib/precificacao-lote';
 
 function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
   const falta=faltam(cartela.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria);
@@ -120,8 +122,12 @@ export default function SalaView({id}:{id:string}) {
   const [ocupado,setOcupado]=useState(false);
   const [aceite,setAceite]=useState(false);
   const [credito,setCredito]=useState(false);
-  const [cota,setCota]=useState<number>();
+  const [selecionadas,setSelecionadas]=useState<number[]>([]);
   const [pagina,setPagina]=useState(0);
+  const [previa,setPrevia]=useState<{chave:string;modelos:ModeloCartela[];erro?:string}>();
+  const [preco,setPreco]=useState<{chave:string;cotacao?:CotacaoLote;erro?:string}>();
+  const [revisao,setRevisao]=useState(0);
+  const tentativa=useRef<{chave:string;pedido:string}|null>(null);
   const requisicao=useRef(0);
   const retorno=useRef('');
   const modal=useRef<HTMLDialogElement>(null);
@@ -156,26 +162,63 @@ export default function SalaView({id}:{id:string}) {
     const r=await api<{url:string}>('/api/bingo',null,{acao:'checkout',id});
     location.assign(r.url);
   }
-  async function emitir(escolhida?:number) {
-    const c=await api<Cartela & {checkoutAutomatico:boolean}>('/api/bingo',null,{acao:'reserva',dados:{sala:id,cota:escolhida,credito,aceite}});
-    setCota(undefined);
+  const dados=resposta?.dados;
+  const perfilPronto=resposta?.usuario===usuario;
+  const privada=perfilPronto?dados:null;
+  const perfil=privada?.perfil??null;
+  const sala=dados?.sala;
+  const paginaAtual=Math.min(pagina,Math.max(0,Math.ceil((sala?.capacidade??0)/25)-1));
+  const chavePrevia=id+':'+paginaAtual+':'+(sala?.capacidade??0);
+  useEffect(()=>{
+    if(!sala?.capacidade) return;
+    let vigente=true;
+    void api<ModeloCartela[]>(`/api/bingo?previa=${encodeURIComponent(id)}&pagina=${paginaAtual}`).then(modelos=>{
+      if(vigente) setPrevia({chave:chavePrevia,modelos});
+    }).catch(e=>{if(vigente) setPrevia({chave:chavePrevia,modelos:[],erro:mensagem(e)});});
+    return ()=>{vigente=false;};
+  },[id,paginaAtual,chavePrevia,sala?.capacidade,revisao]);
+  const ocupadas=new Map(dados?.cotas.map(c=>[c.numero_cota,c.status_pagamento]));
+  const indisponiveis=selecionadas.some(c=>ocupadas.has(c)||c>(sala?.capacidade??0));
+  const podeCotar=Boolean(usuario&&perfil&&selecionadas.length&&!indisponiveis&&sala?.status==='ABERTA');
+  const chavePreco=JSON.stringify([id,usuario,selecionadas,credito,perfil?.creditos_cartela,sala?.valor_cartela_centavos,revisao]);
+  useEffect(()=>{
+    if(!podeCotar) return;
+    let vigente=true;
+    const timer=setTimeout(()=>{
+      void api<CotacaoLote>('/api/bingo',null,{acao:'cotacao',dados:{sala:id,cotas:selecionadas,credito}}).then(cotacao=>{
+        if(vigente) setPreco({chave:chavePreco,cotacao});
+      }).catch(e=>{if(vigente) setPreco({chave:chavePreco,erro:mensagem(e)});});
+    },250);
+    return ()=>{vigente=false;clearTimeout(timer);};
+  },[podeCotar,chavePreco,id,selecionadas,credito]);
+  const cotacao=preco?.chave===chavePreco?preco.cotacao:undefined;
+  async function emitir() {
+    if(!cotacao) return;
+    const assinatura=JSON.stringify([id,usuario,selecionadas,credito,cotacao.total]);
+    if(tentativa.current?.chave!==assinatura) tentativa.current={chave:assinatura,pedido:crypto.randomUUID()};
+    let c;
+    try {
+      c=await api<{id:string;status:string;checkoutAutomatico:boolean}>('/api/bingo',null,{acao:'lote',
+        dados:{sala:id,cotas:selecionadas,credito,aceite,total:cotacao.total,chave:tentativa.current.pedido}});
+    } catch(error) {
+      setRevisao(n=>n+1);
+      throw error;
+    }
+    tentativa.current=null;
+    setSelecionadas([]);
     setCredito(false);
     setAceite(false);
-    if(c.status_pagamento==='PENDENTE'&&c.checkoutAutomatico) await pagar(c.id);
-    else if(c.status_pagamento==='PENDENTE') setStatus('Cota reservada. Combine o pagamento com a organização e informe o código da reserva antes do vencimento.');
-    else setStatus('Cartela confirmada. Confira em Minhas cartelas.');
+    if(c.status==='PENDENTE'&&c.checkoutAutomatico) await pagar(c.id);
+    else if(c.status==='PENDENTE') setStatus('Pedido reservado. Veja o total e o código do pedido abaixo.');
+    else setStatus('Cartelas confirmadas. Confira em Minhas cartelas.');
   }
-  if(!resposta) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
-  const {dados}=resposta;
-  const {sala,cotas,ganhadores}=dados;
-  const perfilPronto=resposta.usuario===usuario;
-  const privada=perfilPronto?dados:null;
+  if(!sala||!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
+  const {ganhadores}=dados;
   const cartelas=privada?.cartelas??[];
   const meusPremios=privada?.meusPremios??[];
-  const perfil=privada?.perfil??null;
-  const ocupadas=new Map(cotas.map(c=>[c.numero_cota,c.status_pagamento]));
-  const inicio=Math.min(pagina,Math.floor((sala.capacidade-1)/100))*100;
-  const fim=Math.min(inicio+100,sala.capacidade);
+  const inicio=paginaAtual*25;
+  const fim=Math.min(inicio+25,sala.capacidade);
+  const modelos=previa?.chave===chavePrevia?previa.modelos:[];
   return <>
     <div className="eyebrow">{sala.codigo_grupo||sala.status}</div>
     <h1 className="room-title">{sala.titulo}</h1>
@@ -183,35 +226,53 @@ export default function SalaView({id}:{id:string}) {
     {erro&&<p role="alert" className="error">{erro}</p>}{status&&<p role="status" className="notice">{status}</p>}
     <section className="section"><h2>Premiação</h2><Premios sala={sala}/></section>
     <section id="escolher-cartela" className="section stack">
-      <h2>{sala.status==='ABERTA'?'Escolha sua cartela':'Cartelas da rodada'}</h2>
+      <h2>{sala.status==='ABERTA'?'Escolha suas cartelas':'Cartelas da rodada'}</h2>
       <div className="row spread"><strong className="money">{sala.valor_cartela_centavos?reais(sala.valor_cartela_centavos):'Rodada grátis'}</strong>
         <span className="status">{sala.status==='ABERTA'?`${sala.disponiveis} de ${sala.capacidade} disponíveis`:'Reservas fechadas'}</span></div>
       {sala.status==='ABERTA'&&<Aviso/>}
-      <div className="cotas">{Array.from({length:fim-inicio},(_,i)=>{
-        const numero=inicio+i+1; const situacao=ocupadas.get(numero);
+      {!modelos.length&&<p role="status">{previa?.chave===chavePrevia&&previa.erro||'Carregando as grades das cartelas…'}</p>}
+      {previa?.chave===chavePrevia&&previa.erro&&<button className="secondary" onClick={()=>setRevisao(n=>n+1)}>Tentar novamente</button>}
+      <div className="cotas cotas-com-grade">{modelos.map(modelo=>{
+        const numero=modelo.numero_cota; const situacao=ocupadas.get(numero);
         const estado=situacao==='PENDENTE'?'Reservada':situacao?'Confirmada':'Livre';
+        const selecionada=selecionadas.includes(numero);
         return <button type="button" className="secondary cota-opcao" data-situacao={situacao??'LIVRE'}
-          aria-pressed={numero===cota} disabled={!!situacao||sala.status!=='ABERTA'} key={numero} onClick={()=>setCota(numero)}>
+          aria-pressed={selecionada} disabled={ocupado||sala.status!=='ABERTA'||!selecionada&&(!!situacao||selecionadas.length>=100)}
+          key={numero} onClick={()=>setSelecionadas(atual=>selecionada?atual.filter(n=>n!==numero):[...atual,numero].sort((a,b)=>a-b))}>
           <strong>Cartela #{String(numero).padStart(2,'0')}</strong><span>{estado}</span>
+          <span className="mini-grade">
+            {'BINGO'.split('').map(l=><b key={l}>{l}</b>)}
+            {modelo.numeros_cartela.flat().map((n,i)=><span className={n===null?'mini-centro':'mini-celula'} key={i}>
+              {n===null?<><PedraOito/><small>BINGO DA SORTE</small></>:n}
+              {n!==null&&sala.pedras_sorteadas.includes(n)&&<b className="mini-marca" aria-label="Marcado">×</b>}
+            </span>)}
+          </span>
         </button>;
       })}</div>
-      {sala.capacidade>100&&<div className="row">
-        <button className="secondary" disabled={inicio===0} onClick={()=>setPagina(inicio/100-1)}>Anteriores</button>
+      {sala.capacidade>25&&<div className="row">
+        <button className="secondary" disabled={inicio===0} onClick={()=>setPagina(paginaAtual-1)}>Anteriores</button>
         <span>{inicio+1}–{fim} de {sala.capacidade}</span>
-        <button className="secondary" disabled={fim===sala.capacidade} onClick={()=>setPagina(inicio/100+1)}>Próximas</button>
+        <button className="secondary" disabled={fim===sala.capacidade} onClick={()=>setPagina(paginaAtual+1)}>Próximas</button>
       </div>}
       <div className="row legenda-cotas" aria-label="Legenda das cotas">
         <span data-situacao="LIVRE">Disponível</span><span data-situacao="PENDENTE">Reservada</span><span data-situacao="PAGO">Confirmada</span>
       </div>
+      {selecionadas.length>0&&<div className="panel stack" aria-live="polite">
+        <strong>{selecionadas.length} cartela(s) · {selecionadas.map(n=>'#'+String(n).padStart(2,'0')).join(', ')}</strong>
+        <span>Subtotal {reais(cotacao?.subtotal??sala.valor_cartela_centavos*selecionadas.length)}</span>
+        {cotacao&&<><span>Créditos aplicados {cotacao.creditos} · Desconto da roleta {reais(cotacao.desconto)}</span><strong>Total {reais(cotacao.total)}</strong></>}
+        {indisponiveis&&<span role="status">Uma cota selecionada está indisponível. Remova-a para continuar.</span>}
+        {podeCotar&&!cotacao&&<span>{preco?.chave===chavePreco&&preco.erro||'Calculando o total…'}</span>}
+        <button className="secondary" disabled={ocupado} onClick={()=>setSelecionadas([])}>Limpar seleção</button>
+      </div>}
       {sala.status==='ABERTA'&&!usuario&&<a href="#acesso-jogador" className="btn">Entrar para reservar</a>}
       {sala.status==='ABERTA'&&usuario&&!perfilPronto&&<p role="status">Carregando seu perfil…</p>}
       {sala.status==='ABERTA'&&usuario&&perfilPronto&&!perfil&&<a href="#perfil-jogador" className="btn">Completar cadastro para reservar</a>}
       {sala.status==='ABERTA'&&usuario&&perfil&&<>
         <label className="row"><input type="checkbox" checked={aceite} onChange={e=>setAceite(e.target.checked)}/> Li os avisos e aceito participar voluntariamente.</label>
-        {sala.valor_cartela_centavos>0&&<label className="row"><input type="checkbox" checked={credito} disabled={!perfil.creditos_cartela} onChange={e=>setCredito(e.target.checked)}/> Usar crédito grátis ({perfil.creditos_cartela} disponíveis)</label>}
-        {sala.valor_cartela_centavos>0&&<p className="muted">Um benefício disponível da roleta é aplicado no servidor ao reservar. O valor final aparece no pagamento.</p>}
-        <div className="row"><button disabled={ocupado||!aceite||!cota||ocupadas.has(cota)} onClick={()=>void executar(()=>emitir(cota))}>Reservar cartela {cota?'#'+String(cota).padStart(2,'0'):''}</button>
-          <button className="secondary" disabled={ocupado||!aceite||cotas.length>=sala.capacidade} onClick={()=>void executar(()=>emitir())}>Aleatório Rápido</button></div>
+        {sala.valor_cartela_centavos>0&&<label className="row"><input type="checkbox" checked={credito} disabled={ocupado||!perfil.creditos_cartela} onChange={e=>setCredito(e.target.checked)}/> Usar créditos grátis ({perfil.creditos_cartela} disponíveis)</label>}
+        <button disabled={ocupado||!aceite||!podeCotar||!cotacao} onClick={()=>void executar(emitir)}>
+          {cotacao?.total===0?'Emitir cartelas':'Reservar seleção'}</button>
       </>}
     </section>
     <AcessoJogador jogador={jogador} atualizar={sessao=>{
@@ -227,9 +288,17 @@ export default function SalaView({id}:{id:string}) {
     </section>}
     <Arena sala={sala}/>
     {usuario&&<RoletaDiaria key={usuario} revisao={cartelas.map(c=>c.id+':'+c.status_pagamento).join(',')}/>}
+    {!!privada?.pedidos.length&&<section className="section stack"><h2>Pedidos pendentes</h2>
+      {privada.pedidos.map(p=><div className="panel stack" key={p.id}>
+        <strong>{p.quantidade_paga} cartela(s) · {reais(p.valor_centavos)}</strong>
+        <p>Vence em {new Date(p.expira_em).toLocaleString('pt-BR')}</p>
+        {dados.checkoutAutomatico?<button disabled={ocupado} onClick={()=>void executar(()=>pagar(p.id))}>Pagar pedido</button>
+          :<p>Combine o pagamento com a organização. Código do pedido <code className="selo">{p.id}</code></p>}
+      </div>)}
+    </section>}
     {usuario&&cartelas.length>0&&<section className="section"><h2>Minhas cartelas</h2><div className="grid-cards">
       {cartelas.map(c=><div className="stack" key={c.id}><CartelaView cartela={c} sala={sala}/>
-        {c.status_pagamento==='PENDENTE'&&(dados.checkoutAutomatico
+        {c.status_pagamento==='PENDENTE'&&!c.pedido_id&&(dados.checkoutAutomatico
           ?<button disabled={ocupado} onClick={()=>void executar(()=>pagar(c.id))}>Pagar {reais(c.valor_centavos)}</button>
           :<div className="panel stack"><p>Combine o pagamento de {reais(c.valor_centavos)} com a organização. A cota será confirmada após a conferência.</p>
             <p>Código da reserva <code className="selo">{c.id}</code></p>

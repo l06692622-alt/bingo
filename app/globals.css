@@ -83,3 +83,12 @@ dialog{margin:auto;color:var(--ink);width:min(830px,calc(100% - 24px));max-heigh
 dialog::backdrop{background:#010704bb}
 @media(max-width:570px){.hero-art{opacity:.42;width:41%;right:3%;top:14%}.hero{min-height:270px}.nav nav{gap:12px}.panel{padding:15px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+.cotas-com-grade { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.cotas-com-grade .cota-opcao { align-items: stretch; text-align: center; gap: .35rem; }
+.mini-grade { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 2px; width: 100%; color: #eef3ff; }
+.mini-grade > b { font-size: .75rem; }
+.mini-celula,.mini-centro { position: relative; display: grid; place-content: center; min-height: 1.6rem; background: #182642; border-radius: 3px; font-size: .72rem; }
+.mini-centro { background: #684500; justify-items: center; }
+.mini-centro small { font-size: .33rem; line-height: 1; }
+.mini-centro .pedra-oito { width: 1rem; height: 1rem; font-size: .6rem; }
+.mini-marca { position: absolute; inset: 0; color: #6af4a8; font-size: 1.1rem; line-height: 1.5; }

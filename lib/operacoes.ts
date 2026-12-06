@@ -2,12 +2,13 @@ import type {PoolClient} from 'pg';
 import {randomInt} from 'node:crypto';
 import type {z} from 'zod';
 import {Falha, query, transaction} from './db';
-import {gerarCartela,sortear} from './bingo';
+import {sortear} from './bingo';
+import {garantirModelos} from './catalogo-cartelas';
 import {venceu} from './grade';
 import {checkoutAutomatico,criarCheckout,verificarCheckout} from './checkout';
 import {beneficioNaReserva} from './roleta';
 import {precoComPremio} from './premios-roleta';
-import type {Cartela,Sala,Perfil,Cota,Ganhador,Detalhe} from './model';
+import type {Cartela,Sala,Perfil,Cota,Ganhador,Detalhe,PedidoPendente} from './model';
 import type {reserva,pagamento,perfil} from './validacao';
 
 export const salasSql = `select s.*, (select count(*)::int from cartelas c where c.sala_id=s.id
@@ -20,7 +21,7 @@ const premiosSql = `select g.id,g.sala_id,g.cartela_id,g.posicao,g.valor_premio_
   g.status_pix_saida,g.pedra_vitoria,g.qtd_pedras_no_momento,g.video_aprovado,c.numero_cota,c.numeros_cartela,c.codigo_carimbo,c.assinatura_hash`;
 
 export async function detalhe(id:string, uid:string|null):Promise<Detalhe> {
-  const [salas,cotas,proprias,publicos,meus,perfis] = await Promise.all([
+  const [salas,cotas,proprias,publicos,meus,perfis,pedidos] = await Promise.all([
     query<Sala>(salasSql+' where s.id=$1',[id]),
     query<Cota>(`select numero_cota,status_pagamento from cartelas where sala_id=$1
       and (status_pagamento<>'PENDENTE' or expira_em>now()) order by numero_cota`,[id]),
@@ -30,10 +31,12 @@ export async function detalhe(id:string, uid:string|null):Promise<Detalhe> {
       where g.sala_id=$1 and s.status='ENCERRADA' order by g.posicao`,[id]),
     query<Ganhador>(premiosSql+`,g.video_url_ou_nota from ganhadores g join cartelas c on c.id=g.cartela_id
       where g.sala_id=$1 and g.usuario_id=$2 order by g.posicao`,[id,uid]),
-    query<Perfil>('select nome,whatsapp,chave_pix,tipo_chave_pix,creditos_cartela from usuarios where id=$1',[uid])
+    query<Perfil>('select nome,whatsapp,chave_pix,tipo_chave_pix,creditos_cartela from usuarios where id=$1',[uid]),
+    query<PedidoPendente>(`select id,valor_centavos,expira_em,quantidade_paga from pedidos_cartelas
+      where sala_id=$1 and usuario_id=$2 and status='PENDENTE' and expira_em>now() order by expira_em`,[id,uid])
   ]);
   if (!salas.rows[0]) throw new Falha('Sala não encontrada.',404);
-  return {sala:salas.rows[0],cotas:cotas.rows,cartelas:proprias.rows,ganhadores:publicos.rows,meusPremios:meus.rows,perfil:perfis.rows[0]??null,checkoutAutomatico:checkoutAutomatico()};
+  return {sala:salas.rows[0],cotas:cotas.rows,cartelas:proprias.rows,pedidos:pedidos.rows,ganhadores:publicos.rows,meusPremios:meus.rows,perfil:perfis.rows[0]??null,checkoutAutomatico:checkoutAutomatico()};
 }
 
 export async function salvarPerfil(uid:string, p:z.infer<typeof perfil>) {
@@ -51,7 +54,7 @@ export async function travarSala(db:PoolClient,id:string) {
   if (!s) throw new Falha('Sala não encontrada.',404);
   return s;
 }
-async function confirmarInicio(db:PoolClient,s:Sala) {
+export async function confirmarInicio(db:PoolClient,s:Sala) {
   if(s.status!=='ABERTA') return;
   const {rows:[{total}]} = await db.query<{total:number}>(`select count(*)::int as total from cartelas
     where sala_id=$1 and status_pagamento in ('PAGO','CORTESIA')`,[s.id]);
@@ -61,7 +64,7 @@ async function confirmarInicio(db:PoolClient,s:Sala) {
   }
 }
 
-async function expirarSala(db:PoolClient,id:string,encerrando=false) {
+export async function expirarSala(db:PoolClient,id:string,encerrando=false) {
   const {rows} = await db.query<{id:string}>(`with expiradas as (
     delete from cartelas where sala_id=$1 and status_pagamento='PENDENTE' and ($2::boolean or expira_em<=clock_timestamp())
     returning id,sala_id,valor_centavos,usuario_id
@@ -78,6 +81,8 @@ export async function encerrarSala(db:PoolClient,id:string) {
   const reembolsos=await db.query(`insert into pagamentos_tardios(id,sala_id,valor_centavos,transacao_ref,origem)
     select id,sala_id,valor_centavos,transacao_ref,'ENCERRAMENTO'
     from cartelas where sala_id=$1 and status_pagamento='PAGO' and transacao_ref is not null
+    union all select id,sala_id,valor_centavos,transacao_ref,'ENCERRAMENTO'
+    from pedidos_cartelas where sala_id=$1 and status='PAGO'
     on conflict(transacao_ref) do nothing`,[id]);
   const {rows:resgates}=await db.query<{id:string;usuario_id:string}>(`select c.id,c.usuario_id
     from cartelas c join movimentacoes_credito m on m.referencia_id=c.id::text and m.origem='RESGATE_CARTELA'
@@ -101,7 +106,7 @@ export async function expirarReservas() {
   return expiradas;
 }
 
-async function movimentar(db:PoolClient,uid:string,delta:number,origem:string,ref:string) {
+export async function movimentar(db:PoolClient,uid:string,delta:number,origem:string,ref:string) {
   if (!delta) return;
   const {rowCount} = await db.query(`update usuarios set creditos_cartela=creditos_cartela+$2
     where id=$1 and creditos_cartela+$2>=0`,[uid,delta]);
@@ -131,28 +136,27 @@ export async function reservar(uid:string,input:z.infer<typeof reserva>) {
     const beneficio=!credito&&s.valor_cartela_centavos>0?await beneficioNaReserva(db,uid,s.valor_cartela_centavos):undefined;
     const total=credito?0:beneficio?precoComPremio(s.valor_cartela_centavos,beneficio):s.valor_cartela_centavos;
     const cortesia=total===0;
-    for(let tentativa=0;tentativa<10;tentativa++){
-      const {grade,hash,carimbo} = gerarCartela();
+    const [modelo]=await garantirModelos(db,s.id,[cota]);
+    {
       const {rows:[c]} = await db.query<Cartela>(`insert into cartelas(sala_id,usuario_id,numero_cota,numeros_cartela,
         assinatura_hash,codigo_carimbo,status_pagamento,valor_centavos,expira_em,pago_em)
         values($1,$2,$3,$4,$5,$6,$7,$8,case when $7='PENDENTE' then clock_timestamp()+$9::int*interval '1 second' end,
           case when $7='CORTESIA' then clock_timestamp() end)
         on conflict do nothing returning *`,
-        [s.id,uid,cota,JSON.stringify(grade),hash,carimbo,cortesia?'CORTESIA':'PENDENTE',total,s.reserva_segundos]);
-      if(!c) continue;
+        [s.id,uid,cota,JSON.stringify(modelo.numeros_cartela),modelo.assinatura_hash,modelo.codigo_carimbo,cortesia?'CORTESIA':'PENDENTE',total,s.reserva_segundos]);
+      if(!c) throw new Falha('A cota já está ocupada ou é inválida.',409);
       if(credito) await movimentar(db,uid,-1,'RESGATE_CARTELA',c.id);
       if(beneficio) await db.query('update roleta_giros set cartela_resgatada_id=$2 where id=$1',[beneficio.id,c.id]);
       await auditoria(db,'CARTELA_RESERVADA',s.id,{cartela:c.id,cota,aceite:true,status:c.status_pagamento,valor:total,giro:beneficio?.id});
       if(cortesia) await confirmarInicio(db,s);
       return c;
     }
-    throw new Falha('Tente emitir a cartela novamente.',503);
   });
 }
 
 export async function checkout(uid:string,id:string) {
   const {rows:[c]} = await query<Cartela>(`select * from cartelas where id=$1 and usuario_id=$2
-    and status_pagamento='PENDENTE' and expira_em>clock_timestamp()`,[id,uid]);
+    and pedido_id is null and status_pagamento='PENDENTE' and expira_em>clock_timestamp()`,[id,uid]);
   if(!c) throw new Falha('Reserva pendente indisponível.',409);
   if(c.link_pagamento_ref) return c.link_pagamento_ref;
   const link = await criarCheckout(c);
@@ -164,7 +168,7 @@ export async function checkout(uid:string,id:string) {
 
 export async function confirmarPagamentoManual(id:string,valor:number,referencia:string) {
   if(checkoutAutomatico()) throw new Falha('A operação está configurada para confirmação pela InfinitePay.',409);
-  const {rows:[pedido]}=await query<{sala_id:string}>('select sala_id from cartelas where id=$1',[id]);
+  const {rows:[pedido]}=await query<{sala_id:string}>('select sala_id from cartelas where id=$1 and pedido_id is null',[id]);
   if(!pedido) throw new Falha('Reserva não encontrada ou expirada.',404);
   const transacao='MANUAL:'+referencia.toUpperCase();
   return transaction(async db=>{
@@ -186,7 +190,7 @@ export async function confirmarPagamentoManual(id:string,valor:number,referencia
 export async function confirmarPagamento(p:z.infer<typeof pagamento>, origem:'WEBHOOK'|'ADMIN'|'CLIENTE',uid?:string) {
   const {rows:[pedido]} = await query<{sala_id:string;valor_centavos:number;confirmado:boolean}>(`select sala_id,valor_centavos,
     status_pagamento='PAGO' and transacao_ref=$3 as confirmado from cartelas
-    where id=$1 and valor_centavos>0 and ($2::uuid is null or usuario_id=$2)
+    where id=$1 and pedido_id is null and valor_centavos>0 and ($2::uuid is null or usuario_id=$2)
     union all select sala_id,valor_centavos,false from reservas_expiradas
       where id=$1 and ($2::uuid is null or usuario_id=$2)`,
   [p.order_nsu,uid??null,p.transaction_nsu]);
