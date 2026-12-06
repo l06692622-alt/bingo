@@ -13,7 +13,7 @@ export const GET=endpoint(async req=>{
   const banco=urlPostgres(conexao);
   if(!banco) return {disponivel:false} as const;
   const db=decodeURIComponent(banco.pathname.slice(1));
-  const sql='select coalesce(sum(revisao),0)::text as revisao from public.atualizacoes';
+  const sql='select coalesce(sum(revisao),0)::text as revisao from public.realtime_salas';
   const query=sala ? rawSql<{revisao:string}>(sql+' where sala_id=$1::uuid',[id.parse(sala)]) : rawSql<{revisao:string}>(sql);
   try{
     const realtime=createRealtime({secret,db});
