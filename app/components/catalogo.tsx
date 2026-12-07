@@ -27,6 +27,7 @@ export default function Catalogo({mural=false}:{mural?:boolean}) {
         <h1>Bingo<br/><span>da Sorte</span></h1>
         <p>Escolha sua rodada e acompanhe cada pedra ao vivo.</p>
         <div className="hero-art" aria-hidden="true"><span className="ball">27</span><span className="ball">08</span><span className="ball">64</span></div>
+        <span className="hero-clover" aria-hidden="true">🍀</span>
       </section>
       <Aviso/>
       <AcessoJogador jogador={jogador} atualizar={atualizar}/>
