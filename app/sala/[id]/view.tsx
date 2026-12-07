@@ -30,7 +30,9 @@ function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
     </div>
     <div className="selo">{cartela.codigo_carimbo}</div>
     <details><summary className="muted">Assinatura SHA-256</summary><code className="selo">{cartela.assinatura_hash}</code></details>
-    {falta===1&&sala.status==='SORTEANDO'&&<strong className="money">Falta 1 pedra!</strong>}
+    {sala.status==='SORTEANDO'&&<strong className="money">
+      {falta===0?'Cartela fechada':falta===1?'Falta 1 pedra!':'Faltam '+falta+' pedras'}
+    </strong>}
   </article>;
 }
 function Arena({sala}:{sala:Sala}) {
@@ -214,7 +216,16 @@ export default function SalaView({id}:{id:string}) {
     else setStatus('Cartelas confirmadas. Confira em Minhas cartelas.');
   }
   if(!sala||!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
-  if(sala.status==='SORTEANDO') return <Arena sala={sala}/>;
+  if(sala.status==='SORTEANDO'){
+    const confirmadas=privada?.cartelas.filter(c=>c.status_pagamento==='PAGO'||c.status_pagamento==='CORTESIA')??[];
+    return <>
+      <Arena sala={sala}/>
+      {confirmadas.length>0&&<section className="section">
+        <h2>Minhas cartelas</h2>
+        <div className="grid-cards">{confirmadas.map(c=><CartelaView cartela={c} sala={sala} key={c.id}/>)}</div>
+      </section>}
+    </>;
+  }
   const {ganhadores}=dados;
   const cartelas=privada?.cartelas??[];
   const meusPremios=privada?.meusPremios??[];
