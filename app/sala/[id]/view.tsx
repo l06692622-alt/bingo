@@ -8,6 +8,7 @@ import Depoimento from '../../components/depoimento';
 import RoletaDiaria from '../../components/roleta-diaria';
 import AcessoJogador from '../../components/acesso-jogador';
 import PedraOito from '../../components/pedra-oito';
+import GloboSorteio from '../../components/globo-sorteio';
 import type {ModeloCartela} from '@/lib/catalogo-cartelas';
 import type {CotacaoLote} from '@/lib/precificacao-lote';
 
@@ -77,13 +78,13 @@ function Arena({sala}:{sala:Sala}) {
       }
       setSom(!som);
     }}>{som?'Mutar som':'Ativar voz'}</button></div>
-    <div className="arena">
+    {sala.status==='SORTEANDO'?<GloboSorteio pedras={sala.pedras_sorteadas}/>:<div className="arena">
       <div className="text-center"><div className="ball ultima" key={ultima} aria-live="polite">{ultima??'–'}</div>
-        <p className="muted">{sala.status==='CONTAGEM'?'Início em '+(segundos??'–')+' s':ultima?'Última pedra':'Aguardando cartelas confirmadas'}</p></div>
+        <p className="muted">{sala.status==='CONTAGEM'?'Aguardando início · '+(segundos===null?'02:00':String(Math.floor(segundos/60)).padStart(2,'0')+':'+String(segundos%60).padStart(2,'0')):ultima?'Última pedra':'Aguardando cartelas confirmadas'}</p></div>
       <div><h3>Histórico · {sala.pedras_sorteadas.length}/75</h3>
         <div className="pedras">{sala.pedras_sorteadas.map(n=><span key={n}>{n}</span>)}</div>
       </div>
-    </div>
+    </div>}
   </section>;
 }
 function tocarSinal(audio:AudioContext|null) {
@@ -213,6 +214,7 @@ export default function SalaView({id}:{id:string}) {
     else setStatus('Cartelas confirmadas. Confira em Minhas cartelas.');
   }
   if(!sala||!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
+  if(sala.status==='SORTEANDO') return <Arena sala={sala}/>;
   const {ganhadores}=dados;
   const cartelas=privada?.cartelas??[];
   const meusPremios=privada?.meusPremios??[];

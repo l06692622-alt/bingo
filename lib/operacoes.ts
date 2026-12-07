@@ -59,14 +59,22 @@ export async function confirmarInicio(db:PoolClient,s:Sala) {
   const {rows:[{total}]} = await db.query<{total:number}>(`select count(*)::int as total from cartelas
     where sala_id=$1 and status_pagamento in ('PAGO','CORTESIA')`,[s.id]);
   if(total===s.capacidade) {
-    await db.query(`update salas set status='CONTAGEM',proxima_pedra_em=clock_timestamp()+contagem_segundos*interval '1 second' where id=$1`,[s.id]);
+    const {rows:[agenda]}=await db.query<{proxima_pedra_em:Date}>(`update salas set status='CONTAGEM',
+      proxima_pedra_em=date_trunc('milliseconds',clock_timestamp())+interval '120 seconds' where id=$1 returning proxima_pedra_em`,[s.id]);
     await auditoria(db,'CONTAGEM_INICIADA',s.id,{total});
+    await programarRodada(s.id,agenda.proxima_pedra_em);
   }
+}
+
+async function programarRodada(sala:string,prazo:Date|null){
+  if(!prazo||process.env.VERCEL!=='1') return;
+  const [{start},{executarRodada}]=await Promise.all([import('workflow/api'),import('./workflows-sala')]);
+  await start(executarRodada,[sala,prazo.toISOString()]);
 }
 
 export async function expirarSala(db:PoolClient,id:string,encerrando=false) {
   const {rows} = await db.query<{id:string}>(`with expiradas as (
-    delete from cartelas where sala_id=$1 and status_pagamento='PENDENTE' and ($2::boolean or expira_em<=clock_timestamp())
+    delete from cartelas where sala_id=$1 and status_pagamento='PENDENTE' and ($2::boolean or expira_em<=statement_timestamp())
     returning id,sala_id,valor_centavos,usuario_id
   ) insert into reservas_expiradas(id,sala_id,valor_centavos,usuario_id)
     select id,sala_id,valor_centavos,usuario_id from expiradas returning id`,[id,encerrando]);
@@ -216,10 +224,10 @@ export async function confirmarPagamento(p:z.infer<typeof pagamento>, origem:'WE
   });
 }
 
-export async function tick() {
+export async function tick(sala?:string) {
   return transaction(async db=>{
     const {rows:salas} = await db.query<Sala>(`select * from salas where status in ('CONTAGEM','SORTEANDO')
-      and proxima_pedra_em<=clock_timestamp() order by id for update skip locked`);
+      and ($1::uuid is null or id=$1) and proxima_pedra_em<=clock_timestamp() order by id for update skip locked`,[sala??null]);
     for(const s of salas) {
       const {rows:cartelas} = await db.query<Cartela>(`select * from cartelas where sala_id=$1
         and status_pagamento in ('PAGO','CORTESIA') order by numero_cota`,[s.id]);
@@ -276,9 +284,10 @@ export async function alternarSala(db:PoolClient,id:string,acao:'pausar'|'retoma
   if(acao==='pausar' && ['ABERTA','CONTAGEM','SORTEANDO'].includes(s.status)) {
     await db.query(`update salas set status_anterior=status,status='PAUSADA',proxima_pedra_em=null where id=$1`,[id]);
   } else if(acao==='retomar' && s.status==='PAUSADA' && s.status_anterior) {
-    await db.query(`update salas set status=status_anterior,status_anterior=null,proxima_pedra_em=
-      case status_anterior when 'CONTAGEM' then clock_timestamp()+contagem_segundos*interval '1 second'
-      when 'SORTEANDO' then clock_timestamp()+intervalo_pedra_ms*interval '1 millisecond' end where id=$1`,[id]);
+    const {rows:[agenda]}=await db.query<{proxima_pedra_em:Date|null}>(`update salas set status=status_anterior,status_anterior=null,proxima_pedra_em=
+      case status_anterior when 'CONTAGEM' then clock_timestamp()+interval '120 seconds'
+      when 'SORTEANDO' then clock_timestamp()+intervalo_pedra_ms*interval '1 millisecond' end where id=$1 returning proxima_pedra_em`,[id]);
+    await programarRodada(id,agenda.proxima_pedra_em);
     await confirmarInicio(db,{...s,status:s.status_anterior});
   } else {
     throw new Falha('Transição indisponível para esta sala.',409);
