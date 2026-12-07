@@ -133,7 +133,6 @@ export default function SalaView({id}:{id:string}) {
   const tentativa=useRef<{chave:string;pedido:string}|null>(null);
   const requisicao=useRef(0);
   const retorno=useRef('');
-  const modal=useRef<HTMLDialogElement>(null);
   const carregar=useCallback(()=>{
     const n=++requisicao.current;
     void api<Detalhe>('/api/bingo?sala='+encodeURIComponent(id)).then(d=>{
@@ -237,6 +236,23 @@ export default function SalaView({id}:{id:string}) {
     <h1 className="room-title">{sala.titulo}</h1>
     <div className="row"><span className="status">{sala.status}</span><span className="muted">{sala.confirmadas}/{sala.capacidade} confirmadas</span></div>
     {erro&&<p role="alert" className="error">{erro}</p>}{status&&<p role="status" className="notice">{status}</p>}
+    {sala.status==='ENCERRADA'&&<section className="section" aria-label="Resultado oficial">
+      <h2>Resultado oficial</h2>
+      {sala.encerramento_manual&&<p className="notice">Rodada encerrada pelo operador.</p>}
+      {ganhadores.length===0?<p className="muted">A rodada terminou sem cartela premiada.</p>:<>
+        <h3>{ganhadores.length===1?'Cartela vencedora':'Cartelas vencedoras'}</h3>
+        <div className="grid-cards">{ganhadores.map(g=><div className="stack" key={g.id}>
+          <CartelaView cartela={g} sala={{...sala,pedras_sorteadas:sala.pedras_sorteadas.slice(0,g.qtd_pedras_no_momento)}}/>
+          <div className="panel stack">
+            <strong>Pedra da vitória · {g.pedra_vitoria}</strong>
+            <span>{g.qtd_pedras_no_momento} pedras chamadas</span>
+            {g.valor_premio_centavos>0&&<span>Prêmio {reais(g.valor_premio_centavos)} · Pix {g.status_pix_saida.toLowerCase()}</span>}
+            {g.cartela_bonus_ganha>0&&<span>Crédito de bônus · {g.cartela_bonus_ganha} cartela(s)</span>}
+            {g.video_aprovado&&g.video_url_ou_nota&&<Depoimento valor={g.video_url_ou_nota} label="Ver depoimento aprovado"/>}
+          </div>
+        </div>)}</div>
+      </>}
+    </section>}
     <section className="section"><h2>Premiação</h2><Premios sala={sala}/></section>
     <section id="escolher-cartela" className="section stack">
       <h2>{sala.status==='ABERTA'?'Escolha suas cartelas':'Cartelas da rodada'}</h2>
@@ -328,19 +344,6 @@ export default function SalaView({id}:{id:string}) {
           <label>Link ou referência do vídeo<textarea name="video" defaultValue={g.video_url_ou_nota??''} maxLength={1000} required/></label>
           <div><button disabled={ocupado}>Enviar depoimento</button></div></>}
       </form>)}
-    </section>}
-    {sala.status==='ENCERRADA'&&<section className="section"><h2>Resultado oficial</h2>
-      {sala.encerramento_manual&&<p className="notice">Rodada encerrada pelo operador. As pedras e os prêmios já registrados estão preservados.</p>}
-      <div className="stack">{ganhadores.map(g=><article className="panel" key={g.id}><strong>{g.posicao}º lugar · {reais(g.valor_premio_centavos)}</strong>
-        <p>Pedra {g.pedra_vitoria} · {g.qtd_pedras_no_momento} pedras chamadas · Pix {g.status_pix_saida.toLowerCase()}</p>
-        {g.video_aprovado&&g.video_url_ou_nota&&<Depoimento valor={g.video_url_ou_nota} label="Ver depoimento aprovado"/>}
-      </article>)}
-      {!!ganhadores.length&&<div><button onClick={()=>modal.current?.showModal()}>Comparar cartelas premiadas</button></div>}
-      </div>
-      <dialog ref={modal} aria-labelledby="titulo-cartelas"><div className="row spread">
-        <h2 id="titulo-cartelas">Cartelas premiadas</h2><form method="dialog"><button className="secondary">Fechar</button></form></div>
-        <div className="grid-cards">{ganhadores.map(g=><CartelaView key={g.id} cartela={g} sala={{...sala,pedras_sorteadas:sala.pedras_sorteadas.slice(0,g.qtd_pedras_no_momento)}}/>)}</div>
-      </dialog>
     </section>}
   </>;
 }
