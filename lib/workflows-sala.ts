@@ -1,5 +1,5 @@
 import {sleep} from 'workflow';
-import {query,transaction} from './db';
+import {transaction} from './db';
 import {expirarSala,tick,travarSala} from './operacoes';
 import {reporDemonstracao} from './demonstracao';
 
@@ -17,11 +17,18 @@ export async function liberarNoPrazo(sala:string,ate:string){
 async function avancar(sala:string){
   'use step';
   await tick(sala);
-  const {rows:[estado]}=await query<{proxima:Date|null;reabre:Date|null}>(`select
-    case when status in ('CONTAGEM','SORTEANDO') then proxima_pedra_em end as proxima,
-    case when status='ENCERRADA' and not encerramento_manual and codigo_grupo='DEMO' and valor_cartela_centavos=0
-      then encerrada_em+interval '120 seconds' end as reabre from salas where id=$1`,[sala]);
-  return {proxima:estado?.proxima?.toISOString()??null,reabre:estado?.reabre?.toISOString()??null};
+  return transaction(async db=>{
+    const {rows:[estado]}=await db.query<{proxima:Date|null;reabre:Date|null;status:string}>(`select status,
+      case when status in ('CONTAGEM','SORTEANDO') then proxima_pedra_em end as proxima,
+      case when status='ENCERRADA' and not encerramento_manual and codigo_grupo='DEMO' and valor_cartela_centavos=0
+        then encerrada_em+contagem_segundos*interval '1 second' end as reabre from salas where id=$1 for update`,[sala]);
+    if(estado?.status==='PAUSADA')
+      await db.query('delete from agendamentos_workflow where chave=$1',['rodada:'+sala]);
+    else if(estado?.proxima)
+      await db.query(`update agendamentos_workflow set expira_em=$2::timestamptz+interval '1 hour'
+        where chave=$1`,['rodada:'+sala,estado.proxima]);
+    return {proxima:estado?.proxima?.toISOString()??null,reabre:estado?.reabre?.toISOString()??null};
+  });
 }
 
 async function reabrir(sala:string){

@@ -24,8 +24,8 @@ function FormSala({sala,onSave}:{sala?:Sala;onSave:(a:object)=>void}) {
   const bloqueada=sala?.configuracao_bloqueada??false;
   const campos=[
     ['capacidade','Capacidade'],['valor_cartela_centavos','Preço em centavos'],
-    ['intervalo_pedra_ms','Intervalo entre pedras em ms'],['contagem_segundos','Contagem em segundos'],
-    ['reserva_segundos','Duração da reserva em segundos'],['teto_premio_centavos','Teto total em centavos'],
+    ['intervalo_pedra_ms','Intervalo entre pedras em ms'],['contagem_segundos','Contagem para o início em s'],
+    ['reserva_segundos','Validade da reserva em s'],['teto_premio_centavos','Teto total em centavos'],
   ] as const;
   function salvar(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -43,6 +43,7 @@ function FormSala({sala,onSave}:{sala?:Sala;onSave:(a:object)=>void}) {
     }
   }}>
     <h3>{sala?'Editar '+sala.titulo:'Criar sala'}</h3>
+    <p className="muted">A contagem para o início e a validade da reserva Pix são configuradas em segundos nos campos abaixo.</p>
     {!sala&&<fieldset className="stack">
       <legend>Preenchimento rápido</legend>
       <div className="row">{modelosSala.map(modelo=><button className="secondary" type="button" key={modelo.titulo} onClick={()=>{
@@ -193,7 +194,7 @@ export default function Painel(){
             <label>ID da transação no extrato<input required name="transacao" minLength={6} maxLength={160}/></label></div>
             :<div className="fields"><label>ID da transação InfinitePay<input required name="transacao"/></label>
             <label>Código da fatura<input required name="fatura"/></label></div>}
-          {!manual&&!dados.checkoutAutomatico&&<p className="muted">Esta reserva tem checkout vinculado. Reative a chave do provedor para verificar o pagamento.</p>}
+          {!manual&&!dados.checkoutAutomatico&&<p className="muted">Esta reserva tem checkout vinculado. Reative a chave e a InfiniteTag do provedor para verificar o pagamento.</p>}
           <div><button disabled={ocupado||(!manual&&!dados.checkoutAutomatico)}>{manual?'Confirmar recebimento manual':'Verificar e confirmar pagamento'}</button></div></form>;
         })}
         {!!dados.tardios.length&&<div className="panel stack"><h3>Reembolsos e pagamentos tardios</h3>

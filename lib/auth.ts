@@ -2,6 +2,7 @@ import {createHash,timingSafeEqual} from 'node:crypto';
 import {Falha} from './db';
 import {neonAuth} from './neon-auth';
 import {buscarSessaoJogador} from './jogador-sessao';
+import {logEvento} from './log';
 import type {SessaoJogador} from './model';
 
 function igual(a:string,b:string) {
@@ -25,21 +26,39 @@ export function mesmaOrigem(req:Request) {
   if(origem!==protocolo+'//'+host || req.headers.get('sec-fetch-site')==='cross-site')
     throw new Falha('Origem da solicitação inválida.',403);
 }
-export async function identidadeJogador(req:Request,obrigatorio=false):Promise<SessaoJogador|null> {
-  if(!req.headers.has('cookie')) return null;
-  const local=await buscarSessaoJogador(req);
-  if(local) return local;
+
+async function sessaoNeon(obrigatorio:boolean):Promise<SessaoJogador|null> {
   if(!process.env.NEON_AUTH_BASE_URL) return null;
   try {
     const {data,error}=await neonAuth().getSession();
     if(error&&error.status!==401&&error.status!==403)
       throw new Falha('Não foi possível verificar sua sessão. Tente novamente.',503);
-    return data?.user?.id?{id:data.user.id,nome:data.user.name,tipo:'neon'}:null;
-  } catch {
+    return data?.user?.id?{id:data.user.id,nome:data.user.name||'Jogador',tipo:'neon'}:null;
+  } catch(error) {
+    if(error instanceof Falha&&error.status!==503) return null;
     if(obrigatorio) throw new Falha('Não foi possível verificar sua sessão. Tente novamente.',503);
+    logEvento('warn','sessao_neon_indisponivel',{erro:error instanceof Error?error.name:'Erro'});
     return null;
   }
 }
+
+/** A sessão verificada tem prioridade. Antes, um cookie de navegador antigo
+ * escondia o login por código e impedia a vinculação das duas contas. */
+export async function identidadeJogador(req:Request,obrigatorio=false):Promise<SessaoJogador|null> {
+  if(!req.headers.has('cookie')) return null;
+  const neon=await sessaoNeon(obrigatorio);
+  if(neon) return neon;
+  return buscarSessaoJogador(req);
+}
+
+/** Usado pela tela de conta para descobrir as duas identidades e oferecer a
+ * importação explícita da conta do navegador para a conta verificada. */
+export async function identidadesJogador(req:Request):Promise<{jogador:SessaoJogador|null;navegador:SessaoJogador|null}> {
+  if(!req.headers.has('cookie')) return {jogador:null,navegador:null};
+  const [neon,navegador]=await Promise.all([sessaoNeon(false),buscarSessaoJogador(req)]);
+  return {jogador:neon??navegador,navegador};
+}
+
 export async function usuario(req:Request,obrigatorio=true) {
   if(req.method!=='GET') mesmaOrigem(req);
   const jogador=await identidadeJogador(req,obrigatorio);

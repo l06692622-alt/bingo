@@ -1,7 +1,8 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {useRouter} from 'next/navigation';
 import type {Detalhe,Cartela,Ganhador,Perfil,Sala} from '@/lib/model';
-import {api,mensagem,reais,useAtualizacoes,useSessao} from '@/lib/browser';
+import {ApiErro,api,mensagem,reais,useAtualizacoes,useSessao} from '@/lib/browser';
 import {faltam} from '@/lib/grade';
 import {Aviso,Premios} from '../../components/catalogo';
 import Depoimento from '../../components/depoimento';
@@ -9,12 +10,25 @@ import RoletaDiaria from '../../components/roleta-diaria';
 import AcessoJogador from '../../components/acesso-jogador';
 import PedraOito from '../../components/pedra-oito';
 import GloboSorteio from '../../components/globo-sorteio';
-import type {ModeloCartela} from '@/lib/catalogo-cartelas';
+import ProximaDemonstracao from '../../components/proxima-demonstracao';
+import type {PreviaCartela} from '@/lib/catalogo-cartelas';
 import type {CotacaoLote} from '@/lib/precificacao-lote';
+import {tempoRestante} from '@/lib/tempo';
 
-function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
+function textoPremio(premio:Ganhador){
+  const cota=String(premio.numero_cota).padStart(2,'0');
+  const valores=[
+    premio.valor_premio_centavos>0?reais(premio.valor_premio_centavos):'',
+    premio.cartela_bonus_ganha>0?premio.cartela_bonus_ganha+(premio.cartela_bonus_ganha===1?' cartela grátis':' cartelas grátis'):'',
+  ].filter(Boolean);
+  return `Cartela #${cota} ganhou ${valores.length?valores.join(' + ')+' no ':'o '}${premio.posicao}º prêmio.`;
+}
+
+function CartelaView({cartela,sala,destaque=false}:{cartela:Cartela|Ganhador;sala:Sala;destaque?:boolean}) {
   const falta=faltam(cartela.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria);
-  return <article className="panel cartela">
+  const faltantes=sala.modo_vitoria==='CARTELA_CHEIA'&&falta<=2&&falta>0
+    ?cartela.numeros_cartela.flat().filter(n=>n!==null&&!sala.pedras_sorteadas.includes(n)):[];
+  return <article className={'panel cartela'+(destaque?' cartela-proxima':'')}>
     <div className="row spread"><strong>Cartela #{String(cartela.numero_cota).padStart(2,'0')}</strong>
       {'status_pagamento' in cartela&&<span className="status">{cartela.status_pagamento}</span>}
       {'posicao' in cartela&&<span className="status">{cartela.posicao}º lugar</span>}
@@ -33,9 +47,10 @@ function CartelaView({cartela,sala}:{cartela:Cartela|Ganhador;sala:Sala}) {
     {sala.status==='SORTEANDO'&&<strong className="money">
       {falta===0?'Cartela fechada':falta===1?'Falta 1 pedra!':'Faltam '+falta+' pedras'}
     </strong>}
+    {sala.status==='SORTEANDO'&&faltantes.length>0&&<span className="muted">Números que faltam · {faltantes.join(', ')}</span>}
   </article>;
 }
-function Arena({sala}:{sala:Sala}) {
+function Arena({sala,desvio}:{sala:Sala;desvio:number}) {
   const [som,setSom]=useState(false);
   const [agora,setAgora]=useState(0);
   const faladas=useRef(sala.pedras_sorteadas.length);
@@ -62,7 +77,7 @@ function Arena({sala}:{sala:Sala}) {
     if(audio.current) void audio.current.close();
     audio.current=null;
   },[]);
-  const segundos=sala.proxima_pedra_em&&agora?Math.max(0,Math.ceil((Date.parse(sala.proxima_pedra_em)-agora)/1000)):null;
+  const segundos=sala.proxima_pedra_em&&agora?tempoRestante(Date.parse(sala.proxima_pedra_em),agora+desvio):120;
   return <section className="panel section" aria-label="Arena ao vivo">
     <div className="row spread"><h2>Arena ao vivo</h2><button className="secondary" aria-pressed={som} onClick={()=>{
       if(som) {
@@ -80,9 +95,13 @@ function Arena({sala}:{sala:Sala}) {
       }
       setSom(!som);
     }}>{som?'Mutar som':'Ativar voz'}</button></div>
+    {sala.status==='CONTAGEM'&&<div className="notice">
+      <strong role="status">Aguardando início. Todas as cartelas foram confirmadas e o sorteio começará em instantes.</strong>
+      <div className="pix-tempo" role="timer" aria-label="Tempo até o sorteio">{String(Math.floor(segundos/60)).padStart(2,'0')}:{String(segundos%60).padStart(2,'0')}</div>
+    </div>}
     {sala.status==='SORTEANDO'?<GloboSorteio pedras={sala.pedras_sorteadas}/>:<div className="arena">
       <div className="text-center"><div className="ball ultima" key={ultima} aria-live="polite">{ultima??'–'}</div>
-        <p className="muted">{sala.status==='CONTAGEM'?'Aguardando início · '+(segundos===null?'02:00':String(Math.floor(segundos/60)).padStart(2,'0')+':'+String(segundos%60).padStart(2,'0')):ultima?'Última pedra':'Aguardando cartelas confirmadas'}</p></div>
+        <p className="muted">{sala.status==='CONTAGEM'?'Aguardando início':ultima?'Última pedra':'Aguardando cartelas confirmadas'}</p></div>
       <div><h3>Histórico · {sala.pedras_sorteadas.length}/75</h3>
         <div className="pedras">{sala.pedras_sorteadas.map(n=><span key={n}>{n}</span>)}</div>
       </div>
@@ -117,9 +136,10 @@ function PerfilForm({perfil,onSave}:{perfil:Perfil|null;onSave:(dados:object)=>v
 }
 
 export default function SalaView({id}:{id:string}) {
-  const {jogador,atualizar}=useSessao();
+  const router=useRouter();
+  const {jogador,navegador,atualizar,recarregar}=useSessao();
   const usuario=jogador?.id??null;
-  const [resposta,setResposta]=useState<{dados:Detalhe;usuario:string|null}>();
+  const [resposta,setResposta]=useState<{dados:Detalhe;usuario:string|null;desvio:number}>();
   const [erro,setErro]=useState('');
   const [status,setStatus]=useState('');
   const [ocupado,setOcupado]=useState(false);
@@ -127,7 +147,7 @@ export default function SalaView({id}:{id:string}) {
   const [credito,setCredito]=useState(false);
   const [selecionadas,setSelecionadas]=useState<number[]>([]);
   const [pagina,setPagina]=useState(0);
-  const [previa,setPrevia]=useState<{chave:string;modelos:ModeloCartela[];erro?:string}>();
+  const [previa,setPrevia]=useState<{chave:string;modelos:PreviaCartela[];erro?:string}>();
   const [preco,setPreco]=useState<{chave:string;cotacao?:CotacaoLote;erro?:string}>();
   const [revisao,setRevisao]=useState(0);
   const tentativa=useRef<{chave:string;pedido:string}|null>(null);
@@ -136,11 +156,11 @@ export default function SalaView({id}:{id:string}) {
   const carregar=useCallback(()=>{
     const n=++requisicao.current;
     void api<Detalhe>('/api/bingo?sala='+encodeURIComponent(id)).then(d=>{
-      if(n===requisicao.current) setResposta({dados:d,usuario});
+      if(n===requisicao.current) setResposta({dados:d,usuario,desvio:Date.parse(d.agora)-Date.now()});
     }).catch(e=>{if(n===requisicao.current) setErro(mensagem(e));});
   },[id,usuario]);
   useEffect(carregar,[carregar]);
-  useAtualizacoes(carregar,id);
+  useAtualizacoes(carregar,resposta?.dados.sala.status==='ENCERRADA'?undefined:id);
   useEffect(()=>{
     if(!usuario) return;
     const url=new URL(location.href);
@@ -170,11 +190,20 @@ export default function SalaView({id}:{id:string}) {
   const perfil=privada?.perfil??null;
   const sala=dados?.sala;
   const paginaAtual=Math.min(pagina,Math.max(0,Math.ceil((sala?.capacidade??0)/25)-1));
-  const chavePrevia=id+':'+paginaAtual+':'+(sala?.capacidade??0);
+  const reservadas=dados?.cotas.filter(c=>c.status_pagamento==='PENDENTE').map(c=>c.numero_cota).join(',')??'';
+  const chavePrevia=id+':'+paginaAtual+':'+(sala?.capacidade??0)+':'+reservadas;
+  const proximaExpiracao=dados?.cotas.reduce((prazo,c)=>c.expira_em&&c.status_pagamento==='PENDENTE'
+    ?Math.min(prazo,Date.parse(c.expira_em)):prazo,Infinity)??Infinity;
+  const desvio=resposta?.desvio??0;
+  useEffect(()=>{
+    if(!Number.isFinite(proximaExpiracao)) return;
+    const timer=setTimeout(carregar,Math.max(100,proximaExpiracao-Date.now()-desvio+150));
+    return ()=>clearTimeout(timer);
+  },[proximaExpiracao,desvio,carregar]);
   useEffect(()=>{
     if(!sala?.capacidade) return;
     let vigente=true;
-    void api<ModeloCartela[]>(`/api/bingo?previa=${encodeURIComponent(id)}&pagina=${paginaAtual}`).then(modelos=>{
+    void api<PreviaCartela[]>(`/api/bingo?previa=${encodeURIComponent(id)}&pagina=${paginaAtual}`).then(modelos=>{
       if(vigente) setPrevia({chave:chavePrevia,modelos});
     }).catch(e=>{if(vigente) setPrevia({chave:chavePrevia,modelos:[],erro:mensagem(e)});});
     return ()=>{vigente=false;};
@@ -203,6 +232,7 @@ export default function SalaView({id}:{id:string}) {
       c=await api<{id:string;status:string;checkoutAutomatico:boolean}>('/api/bingo',null,{acao:'lote',
         dados:{sala:id,cotas:selecionadas,credito,aceite,total:cotacao.total,chave:tentativa.current.pedido}});
     } catch(error) {
+      if(error instanceof ApiErro&&error.status===409) tentativa.current=null;
       setRevisao(n=>n+1);
       throw error;
     }
@@ -210,38 +240,49 @@ export default function SalaView({id}:{id:string}) {
     setSelecionadas([]);
     setCredito(false);
     setAceite(false);
-    if(c.status==='PENDENTE'&&c.checkoutAutomatico) await pagar(c.id);
-    else if(c.status==='PENDENTE') setStatus('Pedido reservado. Veja o total e o código do pedido abaixo.');
+    if(c.status==='PENDENTE') router.push('/checkout/'+c.id);
     else setStatus('Cartelas confirmadas. Confira em Minhas cartelas.');
   }
   if(!sala||!dados) return <p className={erro?'error':'muted'}>{erro||'Carregando rodada…'}</p>;
   if(sala.status==='SORTEANDO'){
     const confirmadas=privada?.cartelas.filter(c=>c.status_pagamento==='PAGO'||c.status_pagamento==='CORTESIA')??[];
+    const ordem=confirmadas.map(c=>({c,falta:faltam(c.numeros_cartela,sala.pedras_sorteadas,sala.modo_vitoria)}))
+      .sort((a,b)=>(a.falta??76)-(b.falta??76)||a.c.numero_cota-b.c.numero_cota);
+    const ultimas=sala.pedras_sorteadas.slice(-6);
+    const premio=dados.ganhadores.at(-1);
     return <>
-      <Arena sala={sala}/>
+      {sala.edicao&&<p className="eyebrow">Edição {sala.edicao}</p>}
+      <Arena sala={sala} desvio={desvio}/>
+      {ultimas.length>0&&<div className="pedra-fixa row spread" aria-label="Últimas pedras">
+        <strong>Pedra da vez · {ultimas.at(-1)}</strong>
+        {ultimas.length>1&&<span>Anterior{ultimas.length>2?'es':''} · {ultimas.slice(0,-1).join(' · ')}</span>}
+      </div>}
+      {premio&&<aside className="notice" role="status"><strong>{textoPremio(premio)}</strong> O sorteio continua para as próximas colocações.</aside>}
       {confirmadas.length>0&&<section className="section">
         <h2>Minhas cartelas</h2>
-        <div className="grid-cards">{confirmadas.map(c=><CartelaView cartela={c} sala={sala} key={c.id}/>)}</div>
+        <div className="grid-cards">{ordem.map(({c,falta})=><CartelaView cartela={c} sala={sala} destaque={falta===1} key={c.id}/>)}</div>
       </section>}
     </>;
   }
   const {ganhadores}=dados;
-  const cartelas=privada?.cartelas??[];
+  const cartelas=privada?.cartelas.filter(c=>!c.pedido_id||c.status_pagamento!=='PENDENTE')??[];
   const meusPremios=privada?.meusPremios??[];
   const inicio=paginaAtual*25;
   const fim=Math.min(inicio+25,sala.capacidade);
   const modelos=previa?.chave===chavePrevia?previa.modelos:[];
   return <>
-    <div className="eyebrow">{sala.codigo_grupo||sala.status}</div>
+    <div className="eyebrow">{sala.edicao?'Edição '+sala.edicao:sala.codigo_grupo||sala.status}</div>
     <h1 className="room-title">{sala.titulo}</h1>
-    <div className="row"><span className="status">{sala.status}</span><span className="muted">{sala.confirmadas}/{sala.capacidade} confirmadas</span></div>
+    <div className="row"><span className="status">{sala.status==='CONTAGEM'?'AGUARDANDO INÍCIO':sala.status}</span><span className="muted">{sala.confirmadas}/{sala.capacidade} confirmadas</span></div>
     {erro&&<p role="alert" className="error">{erro}</p>}{status&&<p role="status" className="notice">{status}</p>}
     {sala.status==='ENCERRADA'&&<section className="section" aria-label="Resultado oficial">
       <h2>Resultado oficial</h2>
+      {dados.proximaDemo&&<ProximaDemonstracao proxima={dados.proximaDemo} desvio={desvio} recarregar={carregar}/>}
       {sala.encerramento_manual&&<p className="notice">Rodada encerrada pelo operador.</p>}
       {ganhadores.length===0?<p className="muted">A rodada terminou sem cartela premiada.</p>:<>
         <h3>{ganhadores.length===1?'Cartela vencedora':'Cartelas vencedoras'}</h3>
         <div className="grid-cards">{ganhadores.map(g=><div className="stack" key={g.id}>
+          <strong className="notice">{textoPremio(g)}</strong>
           <CartelaView cartela={g} sala={{...sala,pedras_sorteadas:sala.pedras_sorteadas.slice(0,g.qtd_pedras_no_momento)}}/>
           <div className="panel stack">
             <strong>Pedra da vitória · {g.pedra_vitoria}</strong>
@@ -254,6 +295,19 @@ export default function SalaView({id}:{id:string}) {
       </>}
     </section>}
     <section className="section"><h2>Premiação</h2><Premios sala={sala}/></section>
+    {dados.sorteio&&<section className="section stack" aria-label="Sorteio verificável">
+      <h2>Sorteio verificável</h2>
+      {dados.sorteio.legado
+        ?<p className="muted">Esta rodada foi iniciada antes do mecanismo de compromisso e não pode ser verificada pelo novo algoritmo.</p>
+        :<>
+          <p className="muted">O compromisso abaixo foi publicado antes do sorteio. Ele é o SHA-256 do segredo com o identificador desta sala, e o segredo só é revelado ao final.</p>
+          <code style={{overflowWrap:'anywhere'}}>{dados.sorteio.compromisso}</code>
+          {dados.sorteio.segredo
+            ?<><strong>Segredo revelado</strong><code style={{overflowWrap:'anywhere'}}>{dados.sorteio.segredo}</code>
+              <p className="muted">Com o segredo, qualquer pessoa pode reproduzir a sequência de pedras e conferir o resultado. O procedimento está em <code>docs/SORTEIO_VERIFICAVEL.md</code>.</p></>
+            :<p className="muted">O segredo será revelado quando a rodada terminar.</p>}
+        </>}
+    </section>}
     <section id="escolher-cartela" className="section stack">
       <h2>{sala.status==='ABERTA'?'Escolha suas cartelas':'Cartelas da rodada'}</h2>
       <div className="row spread"><strong className="money">{sala.valor_cartela_centavos?reais(sala.valor_cartela_centavos):'Rodada grátis'}</strong>
@@ -269,13 +323,13 @@ export default function SalaView({id}:{id:string}) {
           aria-pressed={selecionada} disabled={ocupado||sala.status!=='ABERTA'||!selecionada&&(!!situacao||selecionadas.length>=100)}
           key={numero} onClick={()=>setSelecionadas(atual=>selecionada?atual.filter(n=>n!==numero):[...atual,numero].sort((a,b)=>a-b))}>
           <strong>Cartela #{String(numero).padStart(2,'0')}</strong><span>{estado}</span>
-          <span className="mini-grade">
+          {modelo.numeros_cartela&&situacao!=='PENDENTE'&&<span className="mini-grade">
             {'BINGO'.split('').map(l=><b key={l}>{l}</b>)}
             {modelo.numeros_cartela.flat().map((n,i)=><span className={n===null?'mini-centro':'mini-celula'} key={i}>
               {n===null?<><PedraOito/><small>BINGO DA SORTE</small></>:n}
               {n!==null&&sala.pedras_sorteadas.includes(n)&&<b className="mini-marca" aria-label="Marcado">×</b>}
             </span>)}
-          </span>
+          </span>}
         </button>;
       })}</div>
       {sala.capacidade>25&&<div className="row">
@@ -301,28 +355,27 @@ export default function SalaView({id}:{id:string}) {
         <label className="row"><input type="checkbox" checked={aceite} onChange={e=>setAceite(e.target.checked)}/> Li os avisos e aceito participar voluntariamente.</label>
         {sala.valor_cartela_centavos>0&&<label className="row"><input type="checkbox" checked={credito} disabled={ocupado||!perfil.creditos_cartela} onChange={e=>setCredito(e.target.checked)}/> Usar créditos grátis ({perfil.creditos_cartela} disponíveis)</label>}
         <button disabled={ocupado||!aceite||!podeCotar||!cotacao} onClick={()=>void executar(emitir)}>
-          {cotacao?.total===0?'Emitir cartelas':'Reservar seleção'}</button>
+          {cotacao?.total===0?'Emitir cartelas':'Finalizar compra / Pagar com Pix'}</button>
       </>}
     </section>
-    <AcessoJogador jogador={jogador} atualizar={sessao=>{
+    <AcessoJogador jogador={jogador} navegador={navegador} atualizar={sessao=>{
       ++requisicao.current;
       atualizar(sessao);
       setCredito(false);
-    }}/>
+    }} recarregar={recarregar}/>
     {usuario&&sala.status==='ABERTA'&&<a className="btn secondary mt-3" href="#escolher-cartela">Continuar para as cartelas</a>}
     {usuario&&perfilPronto&&<section id="perfil-jogador" className="section">
       {perfil?<details><summary className="muted">Meu perfil · {perfil.creditos_cartela} crédito(s)</summary>
         <PerfilForm perfil={perfil} onSave={dados=>void executar(async()=>{await api('/api/bingo',null,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>
       </details>:<PerfilForm perfil={null} onSave={dados=>void executar(async()=>{await api('/api/bingo',null,{acao:'perfil',dados});setStatus('Cadastro salvo.');})}/>}
     </section>}
-    <Arena sala={sala}/>
+    <Arena sala={sala} desvio={desvio}/>
     {usuario&&<RoletaDiaria key={usuario} revisao={cartelas.map(c=>c.id+':'+c.status_pagamento).join(',')}/>}
     {!!privada?.pedidos.length&&<section className="section stack"><h2>Pedidos pendentes</h2>
       {privada.pedidos.map(p=><div className="panel stack" key={p.id}>
         <strong>{p.quantidade_paga} cartela(s) · {reais(p.valor_centavos)}</strong>
         <p>Vence em {new Date(p.expira_em).toLocaleString('pt-BR')}</p>
-        {dados.checkoutAutomatico?<button disabled={ocupado} onClick={()=>void executar(()=>pagar(p.id))}>Pagar pedido</button>
-          :<p>Combine o pagamento com a organização. Código do pedido <code className="selo">{p.id}</code></p>}
+        <a className="btn" href={'/checkout/'+p.id}>Ver pagamento Pix</a>
       </div>)}
     </section>}
     {usuario&&cartelas.length>0&&<section className="section"><h2>Minhas cartelas</h2><div className="grid-cards">

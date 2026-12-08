@@ -7,5 +7,5 @@ const valores = [
 ];
 export const modelosSala=valores.map(({valor,premios,...modelo})=>({
   ...modelo,capacidade:25,valor_cartela_centavos:valor,teto_premio_centavos:premios.reduce((s,p)=>s+p.valor,0),
-  modo_vitoria:'CARTELA_CHEIA' as const,intervalo_pedra_ms:4500,contagem_segundos:10,reserva_segundos:600,premios_json:premios,
+  modo_vitoria:'CARTELA_CHEIA' as const,intervalo_pedra_ms:4500,contagem_segundos:120,reserva_segundos:120,premios_json:premios,
 }));

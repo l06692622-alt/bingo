@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/sorteio",
+      "schedule": "0 5 * * *"
+    }
+  ]
+}

@@ -10,11 +10,13 @@
     "worker": "node --env-file-if-exists=.env.local scripts/worker.mjs",
     "test": "tsx --test tests/*.test.ts",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
+    "db:migrate:test": "node --env-file-if-exists=.env.local scripts/migrar-teste.mjs",
     "lint": "eslint .",
     "security:secrets": "node scripts/security-check.mjs",
     "security:check": "npm run security:secrets && npm audit --audit-level=low && npm run typecheck && npm run lint",
     "security:bundle": "node scripts/security-check.mjs --worktree --bundle",
-    "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts"
+    "db:seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts",
+    "verificar:sorteio": "node scripts/verificar-sorteio.mjs"
   },
   "dependencies": {
     "@neon/auth": "^0.8.2",
@@ -29,9 +31,16 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "@oclif/core": {"minimatch": "^11.0.10"},
-    "@vercel/queue": {"minimatch": "^11.0.10", "zod": "$zod"},
-    "@vercel/cli-auth": {"zod": "$zod"}
+    "@oclif/core": {
+      "minimatch": "^11.0.10"
+    },
+    "@vercel/queue": {
+      "minimatch": "^11.0.10",
+      "zod": "$zod"
+    },
+    "@vercel/cli-auth": {
+      "zod": "$zod"
+    }
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",

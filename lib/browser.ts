@@ -72,7 +72,7 @@ export function useAtualizacoes(recarregar:()=>void,sala?:string) {
     }
     void conectar();
     const timer=window.setInterval(()=>{
-      if(Date.now()-ultimaConsulta>=(aoVivo?20000:sala?2000:4000)) atualizar();
+      if(Date.now()-ultimaConsulta>=(aoVivo?30000:sala?5000:10000)) atualizar();
     },1000);
     document.addEventListener('visibilitychange',atualizar);
     return ()=>{
@@ -87,18 +87,26 @@ export function useAtualizacoes(recarregar:()=>void,sala?:string) {
 
 export function useSessao() {
   const [jogador,setJogador]=useState<SessaoJogador|null>(null);
+  const [navegador,setNavegador]=useState<SessaoJogador|null>(null);
   const revisao=useRef(0);
   const atualizar=useCallback((sessao:SessaoJogador|null)=>{
     revisao.current++;
     setJogador(sessao);
+    if(!sessao||sessao.tipo==='navegador') setNavegador(null);
+  },[]);
+  const recarregar=useCallback(async()=>{
+    const atual=++revisao.current;
+    const sessao=await api<{jogador:SessaoJogador|null;navegador:SessaoJogador|null}>('/api/jogador');
+    if(atual===revisao.current){setJogador(sessao.jogador);setNavegador(sessao.navegador);}
+    return sessao;
   },[]);
   useEffect(()=>{
     let ativo=true;
     const inicial=revisao.current;
-    void api<{jogador:SessaoJogador|null}>('/api/jogador').then(({jogador})=>{
-      if(ativo&&inicial===revisao.current) setJogador(jogador);
+    void api<{jogador:SessaoJogador|null;navegador:SessaoJogador|null}>('/api/jogador').then((sessao)=>{
+      if(ativo&&inicial===revisao.current){setJogador(sessao.jogador);setNavegador(sessao.navegador);}
     }).catch(()=>{});
     return ()=>{ativo=false;};
   },[]);
-  return {jogador,atualizar};
+  return {jogador,navegador,atualizar,recarregar};
 }

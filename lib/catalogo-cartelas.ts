@@ -1,9 +1,10 @@
 import type {PoolClient} from 'pg';
 import {gerarCartela,type Grade} from './bingo';
-import {Falha,transaction} from './db';
+import {Falha,query,transaction} from './db';
 
 export const cotasPorPagina=25;
 export type ModeloCartela={numero_cota:number;numeros_cartela:Grade;codigo_carimbo:string;assinatura_hash:string};
+export type PreviaCartela={numero_cota:number;numeros_cartela:Grade|null};
 
 export async function garantirModelos(db:PoolClient,sala:string,cotas:number[]){
   const ler=()=>db.query<ModeloCartela>(`select numero_cota,numeros_cartela,codigo_carimbo,assinatura_hash
@@ -28,12 +29,18 @@ export async function garantirModelos(db:PoolClient,sala:string,cotas:number[]){
 }
 
 export async function paginaDeCartelas(id:string,pagina:number){
+  // A prévia é pública e não pode bloquear a sala: `for update` aqui segurava
+  // checkouts e sorteios enquanto qualquer visitante carregava a página.
+  const {rows:[sala]}=await query<{capacidade:number}>('select capacidade from salas where id=$1',[id]);
+  if(!sala) throw new Falha('Sala não encontrada.',404);
+  const fim=Math.min(sala.capacidade,(pagina+1)*cotasPorPagina);
+  const inicio=pagina*cotasPorPagina;
+  if(inicio>=fim) return [];
   return transaction(async db=>{
-    const {rows:[sala]}=await db.query<{capacidade:number}>('select capacidade from salas where id=$1 for update',[id]);
-    if(!sala) throw new Falha('Sala não encontrada.',404);
-    const fim=Math.min(sala.capacidade,(pagina+1)*cotasPorPagina);
-    const inicio=pagina*cotasPorPagina;
-    if(inicio>=fim) return [];
-    return garantirModelos(db,id,Array.from({length:fim-inicio},(_,i)=>inicio+i+1));
+    const modelos=await garantirModelos(db,id,Array.from({length:fim-inicio},(_,i)=>inicio+i+1));
+    const {rows}=await db.query<{numero_cota:number}>(`select numero_cota from cartelas where sala_id=$1
+      and numero_cota>$2 and numero_cota<=$3 and status_pagamento='PENDENTE' and expira_em>clock_timestamp()`,[id,inicio,fim]);
+    const reservadas=new Set(rows.map(c=>c.numero_cota));
+    return modelos.map<PreviaCartela>(m=>({numero_cota:m.numero_cota,numeros_cartela:reservadas.has(m.numero_cota)?null:m.numeros_cartela}));
   });
 }

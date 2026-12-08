@@ -2,9 +2,24 @@ import {createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {Falha,query} from './db';
 
+function primeiroIp(valor:string|null) {
+  const primeiro=valor?.split(',')[0]?.trim();
+  return primeiro&&isIP(primeiro)?primeiro:null;
+}
+
 export function origemIp(req:Request) {
-  const ip=process.env.VERCEL==='1' ? req.headers.get('x-vercel-forwarded-for')?.trim() : undefined;
-  return ip&&isIP(ip) ? ip : 'desconhecido';
+  const candidatos=process.env.VERCEL==='1'
+    ?[req.headers.get('x-vercel-forwarded-for'),req.headers.get('x-real-ip')]
+    :process.env.TRUST_PROXY==='1'
+      ?[req.headers.get('x-real-ip'),req.headers.get('x-forwarded-for')]
+      :[];
+  for(const candidato of candidatos){
+    const ip=primeiroIp(candidato);
+    if(ip) return ip;
+  }
+  // Sem um proxy confiável não há como distinguir um IP encaminhado de um
+  // cabeçalho forjado. O balde local é compartilhado, mas não pode ser burlado.
+  return 'local';
 }
 
 export async function limitar(escopo:string,identidade:string,maximo:number,segundos:number) {

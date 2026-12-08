@@ -6,12 +6,18 @@ import {limitar,origemIp} from '@/lib/limites';
 import {checkoutAutomatico} from '@/lib/checkout';
 import type {Sala} from '@/lib/model';
 import {detalhe,reservar,salasSql,salvarPerfil,salvarVideo} from '@/lib/operacoes';
-import {checkoutEntrada,confirmarEntrada,cotarLote,reservarLote} from '@/lib/lotes';
+import {checkoutEntrada,confirmarEntrada,cotarLote,estadoPedido,reservarLote} from '@/lib/lotes';
 import {paginaDeCartelas} from '@/lib/catalogo-cartelas';
 import {cotacaoLote,id,pagamento,perfil,reserva,reservaLote,video} from '@/lib/validacao';
 
 export const GET=endpoint(async req=>{
   const params=new URL(req.url).searchParams;
+  const pedido=params.get('pedido');
+  if(pedido){
+    const uid=await usuarioObrigatorio(req);
+    await limitar('pedido-status',uid,90,60);
+    return estadoPedido(uid,id.parse(pedido));
+  }
   const previa=params.get('previa');
   if(previa){
     await limitar('previa-ip',origemIp(req),90,60);

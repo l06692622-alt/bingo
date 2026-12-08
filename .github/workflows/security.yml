@@ -25,3 +25,43 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run security:bundle
+
+  integracoes:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bingo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bingo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: bingo_test
+      TEST_DATABASE_URL: postgresql://postgres@localhost:5432/bingo_test
+      DATABASE_URL: postgresql://postgres@localhost:5432/bingo_test
+      APP_URL: https://example.test
+      INFINITEPAY_API_KEY: ci-test
+      INFINITEPAY_HANDLE: ci-test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/preparar-teste.mjs
+      - run: npm run db:migrate:test
+      - run: npm test

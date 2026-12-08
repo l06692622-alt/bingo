@@ -13,7 +13,7 @@ export function Premios({sala}:{sala:Sala}) {
 }
 
 export default function Catalogo({mural=false}:{mural?:boolean}) {
-  const {jogador,atualizar}=useSessao();
+  const {jogador,navegador,atualizar,recarregar}=useSessao();
   const [salas,setSalas]=useState<Sala[]>();
   const [erro,setErro]=useState('');
   const carregar=useCallback(()=>{
@@ -30,7 +30,7 @@ export default function Catalogo({mural=false}:{mural?:boolean}) {
         <span className="hero-clover" aria-hidden="true">🍀</span>
       </section>
       <Aviso/>
-      <AcessoJogador jogador={jogador} atualizar={atualizar}/>
+      <AcessoJogador jogador={jogador} navegador={navegador} atualizar={atualizar} recarregar={recarregar}/>
     </>}
     <section className="section" aria-live="polite">
       <h2>{mural?'Rodadas encerradas':'Rodadas disponíveis'}</h2>
@@ -38,7 +38,7 @@ export default function Catalogo({mural=false}:{mural?:boolean}) {
       {!salas&&!erro&&<p className="muted">Carregando rodadas…</p>}
       {salas?.length===0&&<div className="panel muted">{mural?'Ainda não há rodadas encerradas.':'Nenhuma rodada disponível no momento.'}</div>}
       <div className="grid-cards">{salas?.map(s=><article className="panel stack" key={s.id}>
-        <div><div className="eyebrow">{s.codigo_grupo||s.status}</div><h3>{s.titulo}</h3></div>
+        <div><div className="eyebrow">{s.edicao?'Edição '+s.edicao:s.codigo_grupo||s.status}</div><h3>{s.titulo}</h3></div>
         {!mural&&<>
           <div className="row spread"><span className="money">{s.valor_cartela_centavos?reais(s.valor_cartela_centavos):'Rodada grátis'}</span><span className="muted">{s.disponiveis} de {s.capacidade} disponíveis</span></div>
           <progress aria-label="Vagas confirmadas" max={s.capacidade} value={s.confirmadas}/>

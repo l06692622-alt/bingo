@@ -93,3 +93,8 @@ dialog::backdrop{background:#010704bb}
 .mini-centro small { font-size: .33rem; line-height: 1; }
 .mini-centro .pedra-oito { width: 1rem; height: 1rem; font-size: .6rem; }
 .mini-marca { position: absolute; inset: 0; color: #6af4a8; font-size: 1.1rem; line-height: 1.5; }
+.pix-checkout { max-width: 42rem; margin-inline: auto; }
+.pix-tempo { display: block; font-size: clamp(2.5rem, 10vw, 4rem); font-variant-numeric: tabular-nums; line-height: 1; padding-block: .4rem; }
+.pedra-fixa { position: sticky; top: .35rem; z-index: 2; margin-block: .75rem; padding: .75rem 1rem; border-radius: 12px; border: 1px solid #779a54; background: #16291c; }
+.pedra-fixa strong { color: var(--lime); }
+.cartela-proxima { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }

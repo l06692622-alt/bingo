@@ -1,10 +1,10 @@
-import {identidadeJogador,mesmaOrigem} from '@/lib/auth';
+import {identidadesJogador,mesmaOrigem} from '@/lib/auth';
 import {endpoint,lerJson} from '@/lib/http';
 import {abrirSessaoJogador,fecharSessaoJogador} from '@/lib/jogador-sessao';
 import {limitar,origemIp} from '@/lib/limites';
 import {entradaJogador} from '@/lib/validacao';
 
-export const GET=endpoint(async req=>({jogador:await identidadeJogador(req)}));
+export const GET=endpoint(async req=>identidadesJogador(req));
 export const POST=endpoint(async req=>{
   mesmaOrigem(req);
   await limitar('jogador-entrada',origemIp(req),30,60);
