@@ -24,6 +24,7 @@
     "pg": "^8.16.3",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
+    "three": "^0.187.0",
     "workflow": "^5.9.0",
     "zod": "^4.6.7"
   },
@@ -38,6 +39,7 @@
     "@types/pg": "^8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.0",
     "tailwindcss": "^4.1.0",
