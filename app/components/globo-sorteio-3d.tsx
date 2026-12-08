@@ -18,6 +18,7 @@ type EstadoBola='globo'|'saindo'|'exibida'|'fora';
 type Bola={
   numero:number;
   malha:THREE.Mesh<THREE.SphereGeometry,THREE.MeshStandardMaterial>;
+  rotulo:THREE.Mesh<THREE.CircleGeometry,THREE.MeshBasicMaterial>;
   velocidade:THREE.Vector3;
   fase:number;
   estado:EstadoBola;
@@ -103,7 +104,7 @@ function texturaNumero(numero:number,anisotropia:number){
     ctx.fillStyle='#11160f';
     ctx.textAlign='center';
     ctx.textBaseline='middle';
-    ctx.font=`900 ${numero<10?64:56}px Arial, Helvetica, sans-serif`;
+    ctx.font=`900 ${numero<10?76:68}px Arial, Helvetica, sans-serif`;
     ctx.fillText(String(numero),64,67);
   }
   const textura=new THREE.CanvasTexture(canvas);
@@ -314,13 +315,11 @@ function criarCena(host:HTMLDivElement,pedrasIniciais:number[],onFalha?:()=>void
   const bolas:Bola[]=[];
   for(let numero=1;numero<=TOTAL_PEDRAS;numero++){
     const malha=new THREE.Mesh(geometriaBola,materialBola);
-    const rotulo=new THREE.Mesh(geometriaRotulo,new THREE.MeshStandardMaterial({
+    const rotulo=new THREE.Mesh(geometriaRotulo,new THREE.MeshBasicMaterial({
       map:texturaNumero(numero,anisotropia),transparent:true,alphaTest:.04,
-      roughness:.42,metalness:0,side:THREE.DoubleSide,polygonOffset:true,
-      polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+      toneMapped:false,
     }));
-    rotulo.position.x=RAIO_BOLA*.995;
-    rotulo.rotation.y=Math.PI/2;
+    rotulo.position.z=RAIO_BOLA+.002;
     malha.add(rotulo);
     const raio=RAIO_INTERNO*Math.cbrt(Math.random());
     const angulo=Math.random()*Math.PI*2;
@@ -333,7 +332,7 @@ function criarCena(host:HTMLDivElement,pedrasIniciais:number[],onFalha?:()=>void
     malha.rotation.set(Math.random()*Math.PI*2,Math.random()*Math.PI*2,Math.random()*Math.PI*2);
     grupoBolas.add(malha);
     bolas.push({
-      numero,malha,
+      numero,malha,rotulo,
       velocidade:new THREE.Vector3((Math.random()-.5)*.8,(Math.random()-.5)*.8,(Math.random()-.5)*.8),
       fase:Math.random()*Math.PI*2,
       estado:'globo',
@@ -390,12 +389,10 @@ function criarCena(host:HTMLDivElement,pedrasIniciais:number[],onFalha?:()=>void
     bola.estado='exibida';
     bola.malha.visible=true;
     bola.malha.position.copy(DISPLAY_LOCAL);
-    const posicaoMundo=DISPLAY_LOCAL.clone().add(CENTRO);
-    const direcao=camera.position.clone().sub(posicaoMundo).normalize();
-    const cima=new THREE.Vector3(0,1,0).projectOnPlane(direcao).normalize();
-    const lado=new THREE.Vector3().crossVectors(direcao,cima).normalize();
-    bola.malha.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(direcao,cima,lado));
-    bola.malha.scale.setScalar(1);
+    bola.malha.position.y+=.035;
+    bola.malha.scale.setScalar(1.24);
+    bola.malha.lookAt(camera.position);
+    bola.rotulo.scale.setScalar(1.48);
     exibida=bola;
   };
 
@@ -425,6 +422,7 @@ function criarCena(host:HTMLDivElement,pedrasIniciais:number[],onFalha?:()=>void
       bola.estado='globo';
       bola.malha.visible=true;
       bola.malha.scale.setScalar(1);
+      bola.rotulo.scale.setScalar(1);
       bola.saida=undefined;
       bola.velocidade.set((Math.random()-.5)*.8,(Math.random()-.5)*.8,(Math.random()-.5)*.8);
       const raio=RAIO_INTERNO*.82*Math.cbrt(Math.random());
@@ -525,8 +523,8 @@ function criarCena(host:HTMLDivElement,pedrasIniciais:number[],onFalha?:()=>void
       saida.t=Math.min(1,saida.t+dt/Math.max(.01,saida.duracao));
       const t=saida.t<.5?2*saida.t*saida.t:1-Math.pow(-2*saida.t+2,2)/2;
       bola.malha.position.copy(saida.curva.getPoint(t));
-      bola.malha.rotation.y+=dt*4.5;
-      bola.malha.rotation.x+=dt*2.2;
+      bola.malha.lookAt(camera.position);
+      bola.rotulo.scale.setScalar(1.48);
       if(saida.t>=1){
         bola.saida=undefined;
         colocarNoDisplay(bola);
